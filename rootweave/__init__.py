@@ -1,6 +1,12 @@
-"""rootweave: inward-only root segmentation with shrinking-shell tip seeding.
+"""RootWeave: automatic 3D root skeletonization and root-order analysis.
 
-Five phases:
+The pipeline starts by detecting the taproot crown and terminal endpoint
+automatically from the voxel mask / voxelized cloud, then extracts the
+taproot centerline, tracks laterals inward, and classifies the resulting
+root-order tree. Set ``PipelineConfig(auto_endpoints=False)`` to use the
+interactive endpoint picker instead.
+
+Phases:
   1. phase1_main_path        — taproot centerline (Dijkstra + iterative centering).
   2. phase2_main_volume      — R(t) radius profile + main root volume mask.
   3. phase3_tip_seeds        — shrinking-tube tip seed detection with KNN-graph
@@ -16,7 +22,9 @@ Entry points:
   - ``rootweave.run``: full pipeline
   - ``rootweave.run_phase1_only``: load + taproot extraction only
   - ``rootweave.PipelineConfig``: all tunable parameters
+  - ``rootweave.detect_taproot_endpoints``: standalone endpoint detector
 """
 
+from .auto_endpoints import detect_taproot_endpoints, AutoEndpointResult
 from .config import PipelineConfig
 from .pipeline import run, run_phase1_only

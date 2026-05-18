@@ -1,8 +1,13 @@
-"""Pipeline configuration for rootweave.
+"""Pipeline configuration for RootWeave.
 
-Single source of truth for every tunable parameter the five phases use.
-Edit the defaults here, or override per-call via the
-:class:`PipelineConfig` constructor or the CLI (``run_pipeline.py``).
+Phase 1 can pick crown/tip endpoints automatically from a binary voxel
+mask by choosing the top crown cluster and scoring downward candidate
+paths by trunk dominance, thickness, gravity/PCA alignment, length, and
+lateral support. Set ``auto_endpoints=False`` for the interactive picker.
+
+Phase 3 classifies shell clusters with KNN-graph BFS, and distances are
+measured perpendicular to the extracted taproot polyline rather than to a
+single vertical axis.
 """
 
 from dataclasses import dataclass
@@ -14,7 +19,68 @@ class PipelineConfig:
     voxel_size: float = 0.003
     nifti_threshold: float = 0.0
 
-    # --- Phase 1: taproot centerline ---
+    # --- Phase 1 endpoint selection ---
+    # Auto-detect uses a binary voxel mask (raw NIfTI mask or voxelized
+    # point cloud) to pick the top crown and the candidate downward path
+    # with the strongest direct lateral-branch support. Set False to fall
+    # back to the interactive Open3D picker.
+    auto_endpoints: bool = True
+    auto_endpoint_spur_prune_len: int = 3
+    auto_endpoint_min_shared_prefix: float = 8.0
+    auto_endpoint_voxel_size: float = 0.0  # 0 -> reuse voxel_size for .ply/.xyz
+    # The anchor algorithm's crown is the topmost SKELETON voxel, which
+    # sits inside the mask several voxels below the actual top surface
+    # (the same is true at the tip).  When this flag is True the chosen
+    # endpoints are extended along y to the mask surface by walking one
+    # y-slice at a time and snapping to the nearest mask voxel, so the
+    # produced centerline reaches the top and bottom of the cloud
+    # instead of stopping at the medial axis.  Mirrors how the v2
+    # standalone script's taproot tube paints surface voxels around the
+    # skeleton endpoints.
+    auto_endpoint_extend_to_surface: bool = True
+    auto_endpoint_surface_max_steps: int = 60
+    auto_endpoint_surface_max_xz_gap: float = 3.0
+    # After the crown is extended to the top surface, recenter it on the
+    # local taproot top chunk using a Phase-4-style cross-sectional snap.
+    auto_endpoint_snap_crown_to_center: bool = True
+    auto_endpoint_crown_snap_search_k: float = 3.0
+    auto_endpoint_crown_snap_max_radius: float = 18.0
+    # Gravity is a strong prior only near the crown. After the candidate
+    # path has a local history, continuation scoring increasingly trusts the
+    # PCA/tangent direction learned from previously tracked taproot voxels.
+    auto_endpoint_gravity_decay: float = 2.0
+    auto_endpoint_late_gravity_floor: float = 0.25
+    auto_endpoint_trajectory_window: int = 18
+    # Top-level taproot candidate score weights:
+    # score =
+    #   trunk_dominance_w * trunk_dominance
+    # + thickness_w * thickness
+    # + gravity_alignment_w * gravity_alignment
+    # + y_span_w * y_span
+    # + path_length_w * path_length
+    # + pca_alignment_w * pca_alignment
+    # + centrality_w * centrality
+    # + lateral_support_w * lateral_support
+    # - early_lateral_drift_w * early_lateral_drift
+    # - curvature_penalty_w * curvature_penalty
+    # - thicker_offpath_branch_penalty_w * thicker_offpath_branch_penalty
+    auto_endpoint_score_trunk_dominance_w: float = 2.5
+    auto_endpoint_score_thickness_w: float = 2.0
+    auto_endpoint_score_gravity_alignment_w: float = 1.6
+    auto_endpoint_score_y_span_w: float = 1.2
+    auto_endpoint_score_path_length_w: float = 1.0
+    auto_endpoint_score_pca_alignment_w: float = 1.6
+    auto_endpoint_score_centrality_w: float = 0.8
+    auto_endpoint_score_lateral_support_w: float = 0.6
+    auto_endpoint_score_early_lateral_drift_w: float = 1.5
+    auto_endpoint_score_curvature_penalty_w: float = 1.0
+    auto_endpoint_score_thicker_offpath_branch_penalty_w: float = 3.0
+    # When True, ignore any pre-existing ``endpoints/<stem>_endpoints.json``
+    # and run auto-detect (or the manual picker) fresh.  Used by batch
+    # scripts to guarantee a consistent endpoint source across all samples.
+    ignore_saved_endpoints: bool = False
+
+    # --- Phase 1: taproot centerline (same defaults as v1) ---
     knn_k: int = 10
     centering_presmooth_sigma: float = 5.0
     centering_search_k: float = 20.0
@@ -23,7 +89,7 @@ class PipelineConfig:
     centering_iterations: int = 3
     tangent_sigma: float = 5.0
 
-    # --- Phase 2: main root volume ---
+    # --- Phase 2: main root volume (same defaults as v1) ---
     main_branch_factor: float = 0.85
     min_cluster_size: int = 5
     radius_smoothing_window: int = 51
@@ -52,7 +118,7 @@ class PipelineConfig:
     shell_min_cluster: int = 3           # min points per shell cluster
     seed_dedupe_k: float = 10.0          # seeds merged if within avg_distance * this
 
-    # Graph-based cluster classification.
+    # Graph-based cluster classification (replaces the v2 spatial heuristics).
     # A KNN graph is built on non-main-root points in phase 3.  For each
     # shell cluster, bounded BFS decides whether it is:
     #   - connected to a previously-claimed region (continuation OR terminus)
@@ -77,11 +143,11 @@ class PipelineConfig:
     init_dir_taproot_weight: float = 0.20
     init_dir_antigravity_weight: float = 0.20
 
-    # --- Phase 4: inward-only tracker ---
+    # --- Phase 4: inward-only tracker (most defaults match v1) ---
     neighborhood_k: float = 15.0
     step_k: float = 5.0
     snap_k: float = 5.0
-    arrival_factor: float = 2.0
+    arrival_factor: float = 1.2
     hard_arrival_factor: float = 1.2
     arrival_alignment_threshold: float = 0.5
     smoothing_factor: float = 0.7
@@ -106,9 +172,9 @@ class PipelineConfig:
     overlap_proximity_k: float = 8.0
     overlap_threshold: float = 0.5
 
-    # --- Phase 5: classify + merge.  For each branch that stopped at
-    # another lateral we analyze the attachment point to decide whether
-    # it's:
+    # --- Phase 4.5: classify + merge (replaces the old naive merge +
+    # the separate Phase 5).  For each branch that stopped at another
+    # lateral we analyze the attachment point to decide whether it's:
     #   * REDUNDANT — tiny over-seeding artifact; drop.
     #   * SPLIT-EXTENSION — child extends past parent's tip; merge the
     #     two paths into a single longer branch and absorb the parent.

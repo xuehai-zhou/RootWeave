@@ -32,6 +32,29 @@ class NormParams:
         return (points - self.center) * self.scale
 
 
+@dataclass
+class VoxelGrid:
+    """Binary voxel mask + affine into the normalized point-cloud space.
+
+    The affine maps integer voxel coordinates ``(i, j, k)`` in ``mask`` to
+    the same coordinate frame as the loaded (rotated + normalized) point
+    cloud, so a crown/tip voxel chosen by the auto-detect algorithm can
+    be matched to its nearest downsampled cloud point.
+    """
+    mask: np.ndarray              # (X, Y, Z) bool
+    affine: np.ndarray            # (4, 4) voxel -> normalized-cloud coords
+
+    def voxel_to_norm(self, voxel_xyz: np.ndarray) -> np.ndarray:
+        """Transform voxel coords to normalized point-cloud coords."""
+        v = np.asarray(voxel_xyz, dtype=np.float64)
+        if v.ndim == 1:
+            h = np.array([v[0], v[1], v[2], 1.0])
+            return (self.affine @ h)[:3]
+        h = np.ones((v.shape[0], 4), dtype=np.float64)
+        h[:, :3] = v
+        return (h @ self.affine.T)[:, :3]
+
+
 def load_point_cloud(
     file_path: str,
     voxel_size: float = 0.003,
@@ -41,11 +64,37 @@ def load_point_cloud(
     a normalized, downsampled Open3D point cloud, its points array,
     and the normalization parameters for inverse transform.
     """
+    pcd, points, norm_params, _ = load_point_cloud_with_grid(
+        file_path,
+        voxel_size=voxel_size,
+        nifti_threshold=nifti_threshold,
+        build_voxel_grid=False,
+    )
+    return pcd, points, norm_params
+
+
+def load_point_cloud_with_grid(
+    file_path: str,
+    voxel_size: float = 0.003,
+    nifti_threshold: float = 0.0,
+    build_voxel_grid: bool = True,
+    voxelization_size: Optional[float] = None,
+) -> Tuple[o3d.geometry.PointCloud, np.ndarray, NormParams, Optional[VoxelGrid]]:
+    """Load and (optionally) build a binary voxel grid for auto-detect.
+
+    For NIfTI inputs the grid is the raw on-disk voxel mask, preserving
+    the original voxel-space fidelity used by the anchor algorithm.  For
+    .ply / .xyz inputs the grid is built by voxelizing the rotated,
+    normalized cloud at ``voxelization_size`` (defaults to ``voxel_size``).
+    """
     path = Path(file_path)
     suffix = "".join(path.suffixes).lower()
 
+    raw_mask: Optional[np.ndarray] = None
+    raw_spacing: Optional[np.ndarray] = None
+
     if suffix in (".nii", ".nii.gz"):
-        pcd = _load_nifti(file_path, nifti_threshold)
+        pcd, raw_mask, raw_spacing = _load_nifti(file_path, nifti_threshold)
     elif suffix == ".ply":
         pcd = o3d.io.read_point_cloud(file_path)
     elif suffix == ".xyz":
@@ -63,39 +112,106 @@ def load_point_cloud(
     # Normalize to [-1, 1] along the longest axis, centered at the mean
     pcd, norm_params = _normalize(pcd)
 
+    # Build the voxel grid in *normalized* coordinates so that the auto
+    # detector and the downstream point-cloud computations share a frame.
+    voxel_grid: Optional[VoxelGrid] = None
+    if build_voxel_grid:
+        if raw_mask is not None:
+            assert raw_spacing is not None
+            voxel_grid = _voxel_grid_from_nifti(
+                mask=raw_mask,
+                spacing=raw_spacing,
+                rotation=rotation,
+                norm_params=norm_params,
+            )
+        else:
+            voxel_grid = _voxel_grid_from_points(
+                np.asarray(pcd.points),
+                voxel_size=voxelization_size or voxel_size,
+            )
+
     # Voxel downsample
     pcd = pcd.voxel_down_sample(voxel_size=voxel_size)
 
     points = np.asarray(pcd.points)
     print(f"Loaded {file_path}: {points.shape[0]} points after downsampling")
-    return pcd, points, norm_params
+    return pcd, points, norm_params, voxel_grid
 
 
 CORRECT_SPACING = np.array([0.39, 0.39, 0.2], dtype=np.float32)
 
 
-def _load_nifti(file_path: str, threshold: float) -> o3d.geometry.PointCloud:
-    """Load a NIfTI volume and convert above-threshold voxels to a point cloud.
+def _load_nifti(
+    file_path: str, threshold: float
+) -> Tuple[o3d.geometry.PointCloud, np.ndarray, np.ndarray]:
+    """Load a NIfTI volume and return (pcd, binary_mask, spacing).
 
     The NIfTI metadata often has incorrect spacing (e.g., [0.39, 0.39, 0.5]).
     We override with the known correct spacing and ignore the affine.
     """
     img = nib.load(file_path)
     data = np.asarray(img.dataobj, dtype=np.float32)
+    mask = data > threshold
 
-    voxel_coords = np.argwhere(data > threshold)
-
+    voxel_coords = np.argwhere(mask)
     if voxel_coords.shape[0] == 0:
         raise ValueError(
             f"No voxels above threshold {threshold} in {file_path}"
         )
 
-    # Use correct spacing instead of the affine (which has wrong Z spacing)
     world_coords = voxel_coords.astype(np.float32) * CORRECT_SPACING
-
     pcd = o3d.geometry.PointCloud()
     pcd.points = o3d.utility.Vector3dVector(world_coords)
-    return pcd
+    return pcd, mask, CORRECT_SPACING.copy()
+
+
+def _voxel_grid_from_nifti(
+    mask: np.ndarray,
+    spacing: np.ndarray,
+    rotation: np.ndarray,
+    norm_params: NormParams,
+) -> VoxelGrid:
+    """Build a VoxelGrid whose voxel axes match the raw NIfTI mask axes.
+
+    The affine encodes:
+        voxel -> (voxel * spacing) -> rotate -> normalize.
+    """
+    S = np.diag(np.append(spacing.astype(np.float64), 1.0))
+    R = np.eye(4, dtype=np.float64)
+    R[:3, :3] = rotation
+    N = np.eye(4, dtype=np.float64) * norm_params.scale
+    N[3, 3] = 1.0
+    N[:3, 3] = -norm_params.scale * norm_params.center
+    affine = N @ R @ S
+    return VoxelGrid(mask=mask.astype(bool), affine=affine)
+
+
+def _voxel_grid_from_points(
+    points_normalized: np.ndarray,
+    voxel_size: float,
+    pad: int = 2,
+) -> VoxelGrid:
+    """Rasterize a normalized point cloud onto a regular voxel grid.
+
+    A voxel ``(i, j, k)`` is True if any point falls in the cube whose
+    lower corner is ``origin + voxel_size * (i, j, k)``.  The affine
+    returns the cell-center coordinates so chosen voxels round-trip back
+    to plausible cloud positions.
+    """
+    if points_normalized.shape[0] == 0:
+        raise ValueError("Cannot voxelize an empty point cloud")
+    lo = points_normalized.min(axis=0) - pad * voxel_size
+    hi = points_normalized.max(axis=0) + pad * voxel_size
+    dims = np.ceil((hi - lo) / voxel_size).astype(int) + 1
+    idx = np.floor((points_normalized - lo) / voxel_size).astype(int)
+    idx = np.clip(idx, 0, dims - 1)
+    mask = np.zeros(tuple(dims), dtype=bool)
+    mask[idx[:, 0], idx[:, 1], idx[:, 2]] = True
+
+    affine = np.eye(4, dtype=np.float64)
+    affine[0, 0] = affine[1, 1] = affine[2, 2] = voxel_size
+    affine[:3, 3] = lo + 0.5 * voxel_size  # cell-center
+    return VoxelGrid(mask=mask, affine=affine)
 
 
 def _normalize(
@@ -169,6 +285,7 @@ def save_results(
     config: Optional[object] = None,
     taproot_path: Optional[np.ndarray] = None,
     classified_branches: Optional[list] = None,
+    auto_endpoints: Optional[dict] = None,
 ) -> None:
     """Save pipeline results in original (physical) coordinates.
 
@@ -185,9 +302,15 @@ def save_results(
         path, attachment_point, attachment_index_on_parent,
         absorbed_labels.  Use ``order`` and ``parent_label`` to reconstruct
         the secondary/tertiary tree.
+      - ``auto_endpoints``        — automatic endpoint diagnostics dict
+        or None when manual / cached endpoints were used.  Crown/tip
+        voxel and normalized coordinates are stored as written by
+        ``pipeline._auto_select_endpoints``; ``crown_xyz`` and
+        ``tip_xyz`` are added here in *original* (physical) coordinates
+        for direct rendering.
       - ``config``                — the PipelineConfig used
       - ``norm_params``           — normalization transform
-      - ``version``               — ``"rootweave/1.0.0"`` when classified_branches is present
+      - ``version``               — "rootweave" when classified_branches is present
     """
     data = {
         "all_points": norm_params.to_original(all_points),
@@ -205,7 +328,11 @@ def save_results(
             _denormalize_classified_branch(cb, norm_params)
             for cb in classified_branches
         ]
-        data["version"] = "rootweave/1.0.0"
+        data["version"] = "rootweave"
+    if auto_endpoints is not None:
+        data["auto_endpoints"] = _denormalize_auto_endpoints(
+            auto_endpoints, norm_params,
+        )
     with open(path, "wb") as f:
         pickle.dump(data, f, protocol=pickle.HIGHEST_PROTOCOL)
     n_cls = len(classified_branches) if classified_branches else 0
@@ -213,6 +340,20 @@ def save_results(
         f"Results saved to {path} (original scale) — "
         f"{len(branch_paths)} raw branches, {n_cls} classified branches"
     )
+
+
+def _denormalize_auto_endpoints(
+    info: dict, norm_params: NormParams,
+) -> dict:
+    """Copy an auto-endpoints info dict and add original-scale crown/tip."""
+    out = dict(info)
+    crown_norm = info.get("crown_norm_xyz")
+    tip_norm = info.get("tip_norm_xyz")
+    if crown_norm is not None:
+        out["crown_xyz"] = norm_params.to_original(np.asarray(crown_norm)).tolist()
+    if tip_norm is not None:
+        out["tip_xyz"] = norm_params.to_original(np.asarray(tip_norm)).tolist()
+    return out
 
 
 def _denormalize_classified_branch(cb, norm_params: NormParams) -> dict:

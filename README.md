@@ -1,97 +1,138 @@
-# rootweave
+# RootWeave
 
-3D soybean root system skeletonization from point clouds — taproot centerline
-extraction, lateral-root tracking, and automatic
-secondary / tertiary classification in a single pass.
+RootWeave extracts and analyzes 3D soybean root architecture from point
+clouds or voxel masks. It detects the taproot, tracks lateral roots inward,
+classifies root order, and exports a root tree that can be visualized or
+used for trait extraction.
 
-<!-- Add a rendered sample image here once one is ready, e.g.
-     ![rootweave pipeline](docs/example.png) -->
+Supported input formats:
 
-## What it does
+- `.nii` / `.nii.gz` voxel masks
+- `.ply` point clouds
+- `.xyz` point clouds
 
-Given a 3D point cloud of a plant root system (`.nii.gz`, `.ply`, or
-`.xyz`) and two user-picked endpoints on the taproot (root crown and
-root tip), **rootweave** produces:
+## What It Does
 
-1. A smoothed **taproot centerline** + per-position radius profile `R(t)`.
-2. A **binary mask** of the taproot volume inside the cloud.
-3. A set of **lateral-root seed points** located at the outermost tips of
-   each lateral, found by sweeping a shrinking tube around the taproot
-   polyline with KNN-graph-assisted classification.
-4. **Inward-tracked paths** from each seed to its parent structure.
-5. A **classified root tree** — each root tagged with its order
-   (secondary, tertiary, …) and an explicit `parent_label` link so
-   tertiaries know which secondary they branch from.
+Given a 3D root sample, RootWeave produces:
+
+1. An automatically selected taproot crown and terminal endpoint.
+2. A centered taproot path and radius profile.
+3. A taproot volume mask.
+4. Lateral-root tip seeds from a shrinking shell around the taproot.
+5. Inward-tracked lateral paths.
+6. A classified root-order tree with secondary, tertiary, and higher-order
+   roots linked to their parents.
+7. Per-root and whole-system traits such as length, angle, volume, surface
+   area, mean radius, depth, width, and root counts.
 
 ## Install
 
 ```bash
-git clone https://github.com/<user>/rootweave.git
-cd rootweave
-python -m venv .venv && source .venv/bin/activate
+git clone https://github.com/xuehai-zhou/RootWeave.git
+cd RootWeave
+python -m venv .venv
+source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-Python 3.9+ is required. The dependencies (`numpy`, `scipy`,
-`scikit-learn`, `networkx`, `hdbscan`, `nibabel`, `open3d`, `matplotlib`)
-are all on PyPI.
+Python 3.9+ is recommended.
 
-## Quick start
+The main dependencies are `numpy`, `scipy`, `scikit-learn`, `networkx`,
+`hdbscan`, `nibabel`, `open3d`, and `matplotlib`.
+
+## Quick Start
+
+The repository includes a small sample in `samples/`.
 
 ```bash
-# 1. Put a .nii.gz / .ply point cloud in ./samples/
+python run_pipeline.py B2T3G16S3 --no-viz
+python visualize_result.py skl_res/B2T3G16S3.pkl
+python compute_traits.py B2T3G16S3
+```
+
+For your own data:
+
+```bash
 cp /path/to/my_root.nii.gz samples/
-
-# 2. Run the full pipeline
-python run_pipeline.py my_root
-# On the first run, an Open3D window opens for you to pick the taproot
-# crown and tip (Shift + left-click).  Endpoints are saved to
-# ./endpoints/my_root_endpoints.json and reused next time.
-
-# 3. Visualize the result
+python run_pipeline.py my_root --no-viz
 python visualize_result.py skl_res/my_root.pkl
+python compute_traits.py my_root
 ```
 
-The pipeline writes a pickle at `skl_res/<name>.pkl` whose
-`classified_branches` field is the complete root-order tree.
+By default, results are saved to `skl_res/<sample>.pkl`, endpoint caches are
+saved to `endpoints/<sample>_endpoints.json`, and traits are saved to
+`traits/<sample>.json` plus `traits/<sample>.txt`.
 
-## Visualization modes
+## Automatic Taproot Endpoints
 
-`visualize_result.py` supports four modes, selectable with `--mode`:
+RootWeave automatically finds the phase-1 taproot endpoints. The detector
+starts near the minimum-y crown cluster, enumerates downward candidate
+skeleton paths, and scores each candidate using evidence such as trunk
+dominance, thickness, gravity alignment, y-span, path length, trajectory/PCA
+alignment, centeredness, lateral support, lateral drift, curvature, and
+thicker off-path branches.
 
-| Mode | What's shown |
-|---|---|
-| `classified` (default) | Taproot + all secondaries (blue) + all tertiaries (green) with black links from tertiaries to their parents |
-| `secondary` | Focus on secondaries only, recolored in distinct categorical hues |
-| `tertiary`  | Focus on tertiaries only, recolored in distinct categorical hues |
-| `raw`       | Pre-classification view (every branch colored by label) |
+For NIfTI inputs, endpoint detection uses the raw voxel mask. For `.ply` and
+`.xyz` inputs, RootWeave first voxelizes the loaded point cloud.
 
-Try:
+Saved endpoint files take precedence for reproducibility. To force a fresh
+automatic endpoint run, provide a new endpoint path:
+
 ```bash
-python visualize_result.py skl_res/my_root.pkl --mode secondary
-python visualize_result.py skl_res/my_root.pkl --mode tertiary
-python visualize_result.py skl_res/my_root.pkl --no-cloud          # hide the full point cloud
-python visualize_result.py skl_res/my_root.pkl --point-size 2.0    # enlarge the cloud dots
+python run_pipeline.py my_root --endpoints /tmp/my_root_endpoints.json --no-viz
 ```
 
-## Pipeline overview (five phases)
+To use the interactive Open3D endpoint picker instead:
 
-```
-Phase 1   phase1_main_path       — Dijkstra + iterative cross-sectional
-                                   centering → taproot centerline
-Phase 2   phase2_main_volume     — R(t) radius profile + main-root volume mask
-Phase 3   phase3_tip_seeds       — shrinking-tube sweep with KNN-graph
-                                   classification → one seed per lateral tip
-Phase 4   phase4_inward_tracking — PCA step, probe, graph-lookahead recovery;
-                                   tracks each seed inward to its parent
-Phase 5   phase5_classify_merge  — per-attachment analysis:
-                                      REDUNDANT, SPLIT-EXTENSION,
-                                      SIBLING-SECONDARY, or TERTIARY
+```bash
+python run_pipeline.py my_root --manual-endpoints
 ```
 
-Every tunable parameter lives in [`rootweave/config.py`](rootweave/config.py)
-as a single `PipelineConfig` dataclass — the source comments document
-each field.
+## Command-Line Usage
+
+```bash
+python run_pipeline.py <sample-name-or-path> [options]
+```
+
+Common options:
+
+```bash
+python run_pipeline.py B2T3G16S3 --no-viz
+python run_pipeline.py B2T3G16S3 --phase1-only
+python run_pipeline.py B2T3G16S3 --manual-endpoints
+python run_pipeline.py samples/B2T3G16S3.nii.gz -o /tmp/B2T3G16S3.pkl --no-viz
+```
+
+Selected configurable parameters are exposed as CLI flags, including voxel
+size, NIfTI threshold, KNN size, shell sweep settings, graph classification
+depths, and automatic endpoint settings. All parameters live in
+[`rootweave/config.py`](rootweave/config.py) as a single `PipelineConfig`
+dataclass.
+
+## Pipeline Overview
+
+RootWeave runs five main phases:
+
+```text
+Phase 1   Taproot centerline
+          Automatic endpoint detection, Dijkstra path extraction, and
+          iterative cross-sectional centering.
+
+Phase 2   Taproot volume
+          Radius profile R(t) and main-root volume mask.
+
+Phase 3   Tip seed detection
+          Shrinking-shell sweep around the taproot with KNN-graph cluster
+          classification.
+
+Phase 4   Inward tracking
+          PCA-guided path tracking from each lateral tip toward the taproot
+          or an already tracked parent root.
+
+Phase 5   Classification and merge
+          Attachment analysis labels paths as taproot-direct, split-extension,
+          sibling-secondary, tertiary, or unknown, then merges split artifacts.
+```
 
 ## Programmatic API
 
@@ -99,85 +140,115 @@ each field.
 from rootweave import PipelineConfig, run
 
 config = PipelineConfig()
-# Override any parameter:
-# config.taproot_clearance_k = 2.5
-# config.graph_terminus_max_reached = 7
+config.auto_endpoints = True
+config.voxel_size = 0.003
 
 result = run(
-    "samples/my_root.nii.gz",
+    "samples/B2T3G16S3.nii.gz",
     config=config,
-    output_path="skl_res/my_root.pkl",
+    output_path="skl_res/B2T3G16S3.pkl",
     visualize=False,
 )
 
-# Inspect the root tree
-for cb in result["classified_branches"]:
-    parent = "taproot" if cb.parent_label is None else f"#{cb.parent_label}"
-    print(f"#{cb.label}  order={cb.order}  parent={parent}  "
-          f"classification={cb.classification}  "
-          f"n_nodes={len(cb.path)}")
+for branch in result["classified_branches"]:
+    parent = "taproot" if branch.parent_label is None else f"#{branch.parent_label}"
+    print(
+        f"#{branch.label} order={branch.order} parent={parent} "
+        f"classification={branch.classification} nodes={len(branch.path)}"
+    )
 ```
 
-## Output format
+The standalone endpoint detector is also available:
 
-Each entry in `result["classified_branches"]` (and in the saved pickle) is:
+```python
+from rootweave import detect_taproot_endpoints
+
+endpoint_result = detect_taproot_endpoints(binary_mask)
+```
+
+## Output Format
+
+The saved pickle contains physical-coordinate outputs:
+
+- `all_points`: full input cloud after loading and denormalization
+- `taproot_path`: centered taproot centerline
+- `main_root_points`: points assigned to the taproot volume
+- `branch_paths`: raw inward-tracked lateral paths
+- `classified_branches`: root-order tree after classification and merging
+- `auto_endpoints`: automatic endpoint diagnostics, when auto-detect ran
+- `config`: the `PipelineConfig` used for the run
+- `norm_params`: normalization transform
+
+Each classified branch has:
 
 ```python
 {
-    "label": int,                            # unique id
-    "order": int,                            # 0=unknown, 2=secondary, 3=tertiary, ...
-    "classification": str,                   # taproot-direct | split-extension
-                                             # | sibling-secondary | tertiary | unknown
-    "parent_label": Optional[int],           # None = attached to taproot
-    "path": List[ndarray],                   # 3D points, tip → taproot (secondaries)
-                                             # or tip → attachment (tertiaries)
-    "attachment_point": Optional[ndarray],
-    "attachment_index_on_parent": Optional[int],
-    "absorbed_labels": List[int],            # labels folded in via SPLIT-EXTENSION
+    "label": int,
+    "order": int,                     # 2=secondary, 3=tertiary, ...
+    "classification": str,
+    "parent_label": int | None,       # None means attached to taproot
+    "path": list,                     # physical 3D coordinates
+    "attachment_point": object | None,
+    "attachment_index_on_parent": int | None,
+    "absorbed_labels": list[int],
 }
 ```
 
-Finding a tertiary's parent is a dict lookup:
-
-```python
-by_label = {cb["label"]: cb for cb in data["classified_branches"]}
-for cb in data["classified_branches"]:
-    if cb["order"] == 3:
-        parent = by_label[cb["parent_label"]]
-        # ...
-```
-
-## Trait extraction
-
-After a run, compute per-root and system-wide traits from the pickle:
+## Visualization
 
 ```bash
-python compute_traits.py B2T3G16S3          # or skl_res/B2T3G16S3.pkl
+python visualize_result.py skl_res/B2T3G16S3.pkl
+python visualize_result.py skl_res/B2T3G16S3.pkl --mode secondary
+python visualize_result.py skl_res/B2T3G16S3.pkl --mode tertiary
+python visualize_result.py skl_res/B2T3G16S3.pkl --mode raw
+python visualize_result.py skl_res/B2T3G16S3.pkl --no-cloud
 ```
 
-Traits are printed to the console and also written to
-`traits/<sample>.json` and `traits/<sample>.txt`. Per-root output is
-grouped by order (secondaries first, then tertiaries, …) and includes
-`length_mm`, `angle_to_taproot_deg`, `angle_to_parent_deg` (for
-tertiaries), `absolute_angle_deg`, frustum-model `volume_mm3` +
-`surface_area_mm2`, and `mean_radius_mm`.
+Visualization modes:
 
-## Interactive per-root viewer
+| Mode | Description |
+| --- | --- |
+| `classified` | Taproot, secondary roots, tertiary roots, and parent links |
+| `secondary` | Secondary roots only, each with a distinct color |
+| `tertiary` | Tertiary roots only, each with a distinct color |
+| `raw` | Pre-classification branch paths |
+
+## Trait Extraction
 
 ```bash
-python interactive_viewer.py B2T3G16S3
+python compute_traits.py B2T3G16S3
+python compute_traits.py skl_res/B2T3G16S3.pkl
 ```
 
-Step through each root (`N` / `B`) and see its tube mesh + traits one
-at a time. Secondaries render in a blue family, tertiaries in a green
-family; tertiary attach points show as small black spheres on their
-parent's path.
+Trait outputs are written to `traits/<sample>.json` and
+`traits/<sample>.txt`. Per-root traits include length, angle to taproot,
+angle to parent, absolute angle, volume, surface area, mean radius, node
+count, root order, classification, and parent label. Summary traits include
+taproot length, total root length, total root volume, total root surface
+area, depth, width, and counts by root order.
+
+## Repository Layout
+
+```text
+rootweave/              Core package
+run_pipeline.py         Main command-line entry point
+visualize_result.py     Open3D result viewer
+compute_traits.py       Trait extraction from result pickle
+samples/                Example input data
+endpoints/              Cached endpoint selections
+skl_res/                Pipeline result pickles
+traits/                 Trait tables and JSON summaries
+```
 
 ## Citation
 
-If you find RootWeave useful in your research, please consider citing the following paper:
+If you find RootWeave useful in your research, please cite:
 
-> Zhou, X., Yang, T., Xu, R., Bucksch, A., Dutilleul, P., Torkamaneh, D., & Sun, S. (2025). 3D skeletonization and phenotyping for soybean root system architecture using a bio-inspired algorithm. *Computers and Electronics in Agriculture*, 239, 110890. https://doi.org/10.1016/j.compag.2025.110890
+> Zhou, X., Yang, T., Xu, R., Bucksch, A., Dutilleul, P., Torkamaneh, D.,
+> & Sun, S. (2025). 3D skeletonization and phenotyping for soybean root
+> system architecture using a bio-inspired algorithm. *Computers and
+> Electronics in Agriculture*, 239, 110890.
+> https://doi.org/10.1016/j.compag.2025.110890
 
 ```bibtex
 @article{ZHOU2025110890,
@@ -195,4 +266,4 @@ If you find RootWeave useful in your research, please consider citing the follow
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE).

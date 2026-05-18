@@ -1,33 +1,27 @@
 #!/usr/bin/env python3
-"""Command-line entry point for the rootweave pipeline.
+"""Command-line entry point for the RootWeave pipeline.
 
 Path conventions:
-  - Inputs read from ``./samples/``
-  - Endpoints saved/loaded from ``./endpoints/``
-  - Results saved to ``./skl_res/``
+  - Inputs read from ./samples/
+  - Endpoints saved/loaded from ./endpoints/
+  - Results saved to ./skl_res/
 
-Pipeline overview (see ``rootweave.pipeline.run`` for details):
-
-  1. Load point cloud (``.nii.gz`` / ``.ply`` / ``.xyz``)
-  2. Taproot centerline (Dijkstra + iterative cross-sectional centering)
-  3. R(t) radius profile + main-root volume mask
-  4. Shrinking-tube tip seed detection with KNN-graph classification
-  5. Inward-only tracking from each seed
-  6. Classify + merge at each attachment point → ClassifiedBranch list
-     (flat root-order tree: secondaries, tertiaries, …)
+Endpoint selection:
+  - Phase 1 picks the crown and tip automatically using a skeleton graph
+    detector. The crown comes from the top y cluster, and the tip is chosen
+    by scoring downward candidate paths with trunk dominance, thickness,
+    gravity/PCA alignment, length, and lateral support.
+  - For .nii.gz inputs the detector runs on the raw on-disk voxel mask; for
+    .ply / .xyz inputs the loaded cloud is voxelized first.
+  - Use ``--manual-endpoints`` to fall back to the interactive Open3D picker.
+    If a saved endpoints file is present, it takes precedence over both
+    auto-detect and the picker unless the config ignores saved endpoints.
 
 Usage examples:
 
-    # Run a sample (auto-resolves paths)
-    python run_pipeline.py B2T3G16S3
-
-    # Explicit full path
-    python run_pipeline.py samples/B2T3G16S3.nii.gz
-
-    # No visualization (headless)
+    python run_pipeline.py B2T3G16S3                  # auto-detect (default)
+    python run_pipeline.py B2T3G16S3 --manual-endpoints
     python run_pipeline.py B2T3G16S3 --no-viz
-
-    # Phase 1 only — taproot centerline for debugging
     python run_pipeline.py B2T3G16S3 --phase1-only
 """
 
@@ -46,7 +40,7 @@ def _resolve_input(name: str) -> str:
         return str(p)
     if (SAMPLES_DIR / name).exists():
         return str(SAMPLES_DIR / name)
-    for ext in [".nii.gz", ".ply", ".xyz"]:
+    for ext in (".nii.gz", ".ply", ".xyz"):
         candidate = SAMPLES_DIR / (name + ext)
         if candidate.exists():
             return str(candidate)
@@ -64,8 +58,9 @@ def _resolve_output(input_path: str) -> str:
 def main():
     parser = argparse.ArgumentParser(
         description=(
-            "rootweave: inward-only root skeletonization with shrinking-shell "
-            "tip seeding and KNN-graph classification."
+            "RootWeave: automatic taproot endpoint detection, taproot "
+            "centerline extraction, inward lateral tracking, and root-order "
+            "classification."
         )
     )
     parser.add_argument("input", help="Sample name or path to .ply/.nii.gz file")
@@ -73,12 +68,45 @@ def main():
         "-o", "--output",
         help="Output pickle path (default: ./skl_res/<name>.pkl)",
     )
-    parser.add_argument("--endpoints", help="JSON file with saved endpoint indices")
+    parser.add_argument(
+        "--endpoints",
+        help=(
+            "Endpoint JSON path. Existing files are loaded; missing files are "
+            "created by fresh endpoint detection or manual picking."
+        ),
+    )
     parser.add_argument("--no-viz", action="store_true", help="Disable visualization")
     parser.add_argument("--phase1-only", action="store_true", help="Run only Phase 1")
 
-    # Config overrides
     _d = PipelineConfig()
+
+    # Endpoint-selection mode
+    parser.add_argument(
+        "--manual-endpoints", action="store_true",
+        help="Disable auto-detect and use the interactive picker.",
+    )
+
+    # Auto-detect overrides
+    parser.add_argument(
+        "--auto-endpoint-spur-prune-len", type=int,
+        default=_d.auto_endpoint_spur_prune_len,
+        help="Skeleton spur-pruning iterations for the anchor algorithm",
+    )
+    parser.add_argument(
+        "--auto-endpoint-min-shared-prefix", type=float,
+        default=_d.auto_endpoint_min_shared_prefix,
+        help="Min geodesic length for path-prefix support in scoring",
+    )
+    parser.add_argument(
+        "--auto-endpoint-voxel-size", type=float,
+        default=_d.auto_endpoint_voxel_size,
+        help=(
+            "Voxel size used to rasterize .ply/.xyz inputs for the anchor "
+            "algorithm.  0 reuses --voxel-size."
+        ),
+    )
+
+    # Common config overrides
     parser.add_argument("--voxel-size", type=float, default=_d.voxel_size)
     parser.add_argument("--nifti-threshold", type=float, default=_d.nifti_threshold)
     parser.add_argument("--knn-k", type=int, default=_d.knn_k)
@@ -86,12 +114,16 @@ def main():
     parser.add_argument("--neighborhood-k", type=float, default=_d.neighborhood_k)
     parser.add_argument("--step-k", type=float, default=_d.step_k)
 
-    # Shell sweep (phase 3)
+    # Shell overrides
     parser.add_argument("--shell-start-margin", type=float, default=_d.shell_start_margin)
-    parser.add_argument("--shell-stop-effective-k", type=float, default=_d.shell_stop_effective_k,
-                        help="r_stop = avg_distance * this (effective-distance units)")
-    parser.add_argument("--taproot-clearance-k", type=float, default=_d.taproot_clearance_k,
-                        help="perp_effective = perp_tap - this * R(t); safety cushion around the taproot")
+    parser.add_argument(
+        "--shell-stop-effective-k", type=float, default=_d.shell_stop_effective_k,
+        help="r_stop = avg_distance * this (effective-distance units)",
+    )
+    parser.add_argument(
+        "--taproot-clearance-k", type=float, default=_d.taproot_clearance_k,
+        help="perp_effective = perp_tap - this * R(t); safety cushion around the taproot",
+    )
     parser.add_argument("--shell-step-k", type=float, default=_d.shell_step_k)
     parser.add_argument("--shell-thickness-k", type=float, default=_d.shell_thickness_k)
     parser.add_argument("--shell-cluster-eps-k", type=float, default=_d.shell_cluster_eps_k)
@@ -99,7 +131,7 @@ def main():
     parser.add_argument("--tip-margin-k", type=float, default=_d.tip_margin_k)
     parser.add_argument("--seed-dedupe-k", type=float, default=_d.seed_dedupe_k)
 
-    # Graph classification (phase 3)
+    # Graph classification overrides
     parser.add_argument(
         "--graph-connection-depth", type=int, default=_d.graph_connection_depth,
         help="BFS hops for the connection-to-claim check",
@@ -114,7 +146,7 @@ def main():
     )
     parser.add_argument(
         "--graph-terminus-max-reached", type=int, default=_d.graph_terminus_max_reached,
-        help="Cluster is a terminus if unclaimed BFS reaches ≤ this many new nodes",
+        help="Cluster is a terminus if unclaimed BFS reaches <= this many new nodes",
     )
 
     args = parser.parse_args()
@@ -125,6 +157,10 @@ def main():
     config = PipelineConfig(
         voxel_size=args.voxel_size,
         nifti_threshold=args.nifti_threshold,
+        auto_endpoints=not args.manual_endpoints,
+        auto_endpoint_spur_prune_len=args.auto_endpoint_spur_prune_len,
+        auto_endpoint_min_shared_prefix=args.auto_endpoint_min_shared_prefix,
+        auto_endpoint_voxel_size=args.auto_endpoint_voxel_size,
         knn_k=args.knn_k,
         main_branch_factor=args.main_branch_factor,
         neighborhood_k=args.neighborhood_k,

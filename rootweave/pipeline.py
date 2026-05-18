@@ -1,8 +1,11 @@
-"""Pipeline orchestration for rootweave.
+"""Pipeline orchestration for RootWeave.
 
 Phases
 ------
-1. Load point cloud (io.load_point_cloud).
+1. Load point cloud (io.load_point_cloud_with_grid) and choose phase-1
+   endpoints automatically via the lateral-connection graph detector
+   (auto_endpoints.detect_taproot_endpoints), with optional fallback to
+   the interactive picker.
 2. Taproot centerline (phase1_main_path.extract_main_path).
 3. Main root volume + R(t) profile (phase2_main_volume.extract_main_volume).
 4. Shrinking-shell tip seed detection (phase3_tip_seeds.detect_tip_seeds).
@@ -18,12 +21,13 @@ Phases
 
 import time
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Tuple
 
 import numpy as np
 from scipy.spatial import KDTree
 
 from . import io, viz
+from .auto_endpoints import detect_taproot_endpoints, AutoEndpointResult
 from .config import PipelineConfig
 from .phase1_main_path import extract_main_path, MainPathResult
 from .phase2_main_volume import extract_main_volume
@@ -39,43 +43,34 @@ def run(
     endpoints_path: Optional[str] = None,
     visualize: bool = True,
 ) -> dict:
-    """Execute the full pipeline."""
+    """Execute the full RootWeave pipeline."""
     config = config or PipelineConfig()
     timings = {}
     t0 = time.time()
 
     # --- Load ---
-    pcd, points, norm_params = io.load_point_cloud(
+    auto_size = config.auto_endpoint_voxel_size or config.voxel_size
+    pcd, points, norm_params, voxel_grid = io.load_point_cloud_with_grid(
         input_path,
         voxel_size=config.voxel_size,
         nifti_threshold=config.nifti_threshold,
+        build_voxel_grid=config.auto_endpoints,
+        voxelization_size=auto_size,
     )
     if visualize:
         viz.show_point_cloud(pcd, title=input_path)
 
-    # --- Pick endpoints (cached at ./endpoints/<stem>_endpoints.json) ---
-    sample_name = Path(input_path).name
-    stem = sample_name
-    while Path(stem).suffix:
-        stem = Path(stem).stem
-    ep_dir = Path("endpoints")
-    ep_dir.mkdir(exist_ok=True)
-    default_ep_path = str(ep_dir / f"{stem}_endpoints.json")
-
-    if endpoints_path and Path(endpoints_path).exists():
-        start_pt, end_pt = io.load_endpoints(endpoints_path, points)
-        print(f"Loaded endpoints from {endpoints_path}")
-    elif Path(default_ep_path).exists():
-        start_pt, end_pt = io.load_endpoints(default_ep_path, points)
-        print(f"Loaded endpoints from {default_ep_path}")
-    else:
-        start_pt, end_pt = io.pick_endpoints(pcd)
-        ep_save = endpoints_path or default_ep_path
-        tree_tmp = KDTree(points)
-        _, si = tree_tmp.query(start_pt)
-        _, ei = tree_tmp.query(end_pt)
-        io.save_endpoints(ep_save, (int(si), int(ei)))
-        print(f"Saved endpoints to {ep_save}")
+    # --- Pick endpoints ---
+    t_ep = time.time()
+    start_pt, end_pt, auto_info = _select_endpoints(
+        pcd=pcd,
+        points=points,
+        input_path=input_path,
+        endpoints_path=endpoints_path,
+        config=config,
+        voxel_grid=voxel_grid,
+    )
+    timings["phase1_endpoints"] = time.time() - t_ep
 
     # --- Phase 1: Taproot path ---
     t1 = time.time()
@@ -178,7 +173,8 @@ def run(
         "config": config,
         "norm_params": norm_params,
         "timings": timings,
-        "version": "rootweave/1.0.0",
+        "auto_endpoints": auto_info,
+        "version": "rootweave",
     }
     if output_path:
         io.save_results(
@@ -186,6 +182,7 @@ def run(
             norm_params, config,
             taproot_path=main_path.path_points,
             classified_branches=classified_branches,
+            auto_endpoints=auto_info,
         )
 
     return result
@@ -200,23 +197,242 @@ def run_phase1_only(
     """Phase 1 only — useful for debugging the taproot extraction."""
     config = config or PipelineConfig()
 
-    pcd, points, norm_params = io.load_point_cloud(
+    auto_size = config.auto_endpoint_voxel_size or config.voxel_size
+    pcd, points, norm_params, voxel_grid = io.load_point_cloud_with_grid(
         input_path,
         voxel_size=config.voxel_size,
         nifti_threshold=config.nifti_threshold,
+        build_voxel_grid=config.auto_endpoints,
+        voxelization_size=auto_size,
     )
     if visualize:
         viz.show_point_cloud(pcd, title=input_path)
 
-    if endpoints_path:
-        start_pt, end_pt = io.load_endpoints(endpoints_path, points)
-    else:
-        start_pt, end_pt = io.pick_endpoints(pcd)
+    start_pt, end_pt, _ = _select_endpoints(
+        pcd=pcd,
+        points=points,
+        input_path=input_path,
+        endpoints_path=endpoints_path,
+        config=config,
+        voxel_grid=voxel_grid,
+    )
 
     main_path = extract_main_path(pcd, start_pt, end_pt, config)
     if visualize:
         viz.show_path_on_cloud(pcd, main_path.path_points)
     return main_path
+
+
+# ---------------------------------------------------------------------------
+# Endpoint selection
+# ---------------------------------------------------------------------------
+
+def _select_endpoints(
+    pcd,
+    points: np.ndarray,
+    input_path: str,
+    endpoints_path: Optional[str],
+    config: PipelineConfig,
+    voxel_grid,
+) -> Tuple[np.ndarray, np.ndarray, Optional[dict]]:
+    """Resolve phase-1 (start, end) points.
+
+    Resolution order:
+      1. ``endpoints_path`` if it exists on disk.
+      2. ``./endpoints/<stem>_endpoints.json`` if no explicit path was
+         provided and the default cache exists on disk.
+      3. ``config.auto_endpoints`` → run the lateral-connection graph
+         detector on the binary voxel grid.  The chosen voxel coordinates
+         are mapped through the load-time transform and snapped to the
+         nearest downsampled cloud point.
+      4. Interactive Open3D picker. Newly selected endpoints are saved to
+         ``endpoints_path`` when provided, otherwise to the default cache.
+
+    Returns ``(start_pt, end_pt, auto_info_or_None)``.  ``auto_info`` is a
+    JSON-serializable dict of anchor diagnostics when auto-detect ran,
+    otherwise None.
+    """
+    sample_name = Path(input_path).name
+    stem = sample_name
+    while Path(stem).suffix:
+        stem = Path(stem).stem
+    ep_dir = Path("endpoints")
+    default_ep_path = str(ep_dir / f"{stem}_endpoints.json")
+
+    explicit_ep_path = Path(endpoints_path) if endpoints_path else None
+
+    if explicit_ep_path is not None and explicit_ep_path.exists():
+        start_pt, end_pt = io.load_endpoints(str(explicit_ep_path), points)
+        print(f"Loaded endpoints from {endpoints_path}")
+        return start_pt, end_pt, None
+
+    if (
+        explicit_ep_path is None
+        and not config.ignore_saved_endpoints
+        and Path(default_ep_path).exists()
+    ):
+        start_pt, end_pt = io.load_endpoints(default_ep_path, points)
+        print(f"Loaded endpoints from {default_ep_path}")
+        return start_pt, end_pt, None
+
+    if config.auto_endpoints and voxel_grid is not None:
+        try:
+            start_pt, end_pt, auto_info = _auto_select_endpoints(
+                voxel_grid=voxel_grid,
+                points=points,
+                config=config,
+            )
+        except Exception as exc:
+            print(
+                f"Auto endpoint detection failed ({type(exc).__name__}: {exc}); "
+                "falling back to interactive picker."
+            )
+            start_pt, end_pt = io.pick_endpoints(pcd)
+            auto_info = None
+        ep_dir.mkdir(exist_ok=True)
+        ep_save = endpoints_path or default_ep_path
+        _save_endpoints_for(points, start_pt, end_pt, ep_save)
+        return start_pt, end_pt, auto_info
+
+    start_pt, end_pt = io.pick_endpoints(pcd)
+    ep_dir.mkdir(exist_ok=True)
+    ep_save = endpoints_path or default_ep_path
+    _save_endpoints_for(points, start_pt, end_pt, ep_save)
+    return start_pt, end_pt, None
+
+
+def _save_endpoints_for(
+    points: np.ndarray,
+    start_pt: np.ndarray,
+    end_pt: np.ndarray,
+    ep_save: str,
+) -> None:
+    tree_tmp = KDTree(points)
+    _, si = tree_tmp.query(start_pt)
+    _, ei = tree_tmp.query(end_pt)
+    Path(ep_save).parent.mkdir(parents=True, exist_ok=True)
+    io.save_endpoints(ep_save, (int(si), int(ei)))
+    print(f"Saved endpoints to {ep_save}")
+
+
+def _auto_select_endpoints(
+    voxel_grid,
+    points: np.ndarray,
+    config: PipelineConfig,
+) -> Tuple[np.ndarray, np.ndarray, dict]:
+    """Run auto endpoint detection and snap its output to cloud points."""
+    result: AutoEndpointResult = detect_taproot_endpoints(
+        voxel_grid.mask,
+        spur_prune_len=config.auto_endpoint_spur_prune_len,
+        min_shared_prefix=config.auto_endpoint_min_shared_prefix,
+        extend_to_surface=config.auto_endpoint_extend_to_surface,
+        surface_max_steps=config.auto_endpoint_surface_max_steps,
+        surface_max_xz_gap=config.auto_endpoint_surface_max_xz_gap,
+        snap_crown_to_center=config.auto_endpoint_snap_crown_to_center,
+        crown_snap_search_k=config.auto_endpoint_crown_snap_search_k,
+        crown_snap_max_radius=config.auto_endpoint_crown_snap_max_radius,
+        gravity_decay=config.auto_endpoint_gravity_decay,
+        late_gravity_floor=config.auto_endpoint_late_gravity_floor,
+        trajectory_window=config.auto_endpoint_trajectory_window,
+        score_weights={
+            "trunk_dominance": config.auto_endpoint_score_trunk_dominance_w,
+            "thickness": config.auto_endpoint_score_thickness_w,
+            "gravity_alignment": config.auto_endpoint_score_gravity_alignment_w,
+            "y_span": config.auto_endpoint_score_y_span_w,
+            "path_length": config.auto_endpoint_score_path_length_w,
+            "pca_alignment": config.auto_endpoint_score_pca_alignment_w,
+            "centrality": config.auto_endpoint_score_centrality_w,
+            "lateral_support": config.auto_endpoint_score_lateral_support_w,
+            "early_lateral_drift": config.auto_endpoint_score_early_lateral_drift_w,
+            "curvature_penalty": config.auto_endpoint_score_curvature_penalty_w,
+            "thicker_offpath_branch_penalty": (
+                config.auto_endpoint_score_thicker_offpath_branch_penalty_w
+            ),
+        },
+    )
+    crown_norm = voxel_grid.voxel_to_norm(result.crown_xyz.astype(np.float64))
+    tip_norm = voxel_grid.voxel_to_norm(result.tip_xyz.astype(np.float64))
+
+    tree_tmp = KDTree(points)
+    _, si = tree_tmp.query(crown_norm)
+    _, ei = tree_tmp.query(tip_norm)
+    start_pt = points[int(si)]
+    end_pt = points[int(ei)]
+    print(
+        f"Auto endpoints (lateral graph): crown={result.crown_xyz.tolist()}, "
+        f"tip={result.tip_xyz.tolist()}, score={result.score:.3f}, "
+        f"y_span={result.y_span:.1f}, laterals={result.lateral_connection_count}, "
+        f"trunk={result.trunk_dominance_score:.2f}, "
+        f"crown_snap={result.crown_snap_shift:.2f} vox, "
+        f"candidates={result.n_ranked_candidates}"
+    )
+
+    auto_info = {
+        "version": "lateral-connection-adaptive-gravity",
+        "crown_voxel_xyz": result.crown_xyz.tolist(),
+        "tip_voxel_xyz": result.tip_xyz.tolist(),
+        "crown_skel_voxel_xyz": (
+            result.crown_skel_xyz.tolist()
+            if result.crown_skel_xyz is not None else None
+        ),
+        "tip_skel_voxel_xyz": (
+            result.tip_skel_xyz.tolist()
+            if result.tip_skel_xyz is not None else None
+        ),
+        "crown_surface_voxel_xyz": (
+            result.crown_surface_xyz.tolist()
+            if result.crown_surface_xyz is not None else None
+        ),
+        "crown_norm_xyz": crown_norm.tolist(),
+        "tip_norm_xyz": tip_norm.tolist(),
+        "crown_cloud_index": int(si),
+        "tip_cloud_index": int(ei),
+        "score": float(result.score),
+        "path_voxels": int(result.path_voxels),
+        "path_geodesic_len": float(result.path_geodesic_len),
+        "y_span": float(result.y_span),
+        "n_endpoints": int(result.n_endpoints),
+        "n_ranked_candidates": int(result.n_ranked_candidates),
+        "skeleton_voxels": int(result.skeleton_voxels),
+        "top_cluster_voxels": int(result.top_cluster_voxels),
+        "crown_extension_voxels": int(result.crown_extension_voxels),
+        "tip_extension_voxels": int(result.tip_extension_voxels),
+        "crown_snap_shift_voxels": float(result.crown_snap_shift),
+        "crown_snap_search_radius": float(result.crown_snap_search_radius),
+        "crown_snap_points": int(result.crown_snap_points),
+        "crown_snap_success": bool(result.crown_snap_success),
+        "gravity_decay": float(config.auto_endpoint_gravity_decay),
+        "late_gravity_floor": float(config.auto_endpoint_late_gravity_floor),
+        "trajectory_window": int(config.auto_endpoint_trajectory_window),
+        "score_weights": {
+            "trunk_dominance": float(config.auto_endpoint_score_trunk_dominance_w),
+            "thickness": float(config.auto_endpoint_score_thickness_w),
+            "gravity_alignment": float(config.auto_endpoint_score_gravity_alignment_w),
+            "y_span": float(config.auto_endpoint_score_y_span_w),
+            "path_length": float(config.auto_endpoint_score_path_length_w),
+            "pca_alignment": float(config.auto_endpoint_score_pca_alignment_w),
+            "centrality": float(config.auto_endpoint_score_centrality_w),
+            "lateral_support": float(config.auto_endpoint_score_lateral_support_w),
+            "early_lateral_drift": float(config.auto_endpoint_score_early_lateral_drift_w),
+            "curvature_penalty": float(config.auto_endpoint_score_curvature_penalty_w),
+            "thicker_offpath_branch_penalty": float(
+                config.auto_endpoint_score_thicker_offpath_branch_penalty_w
+            ),
+        },
+        "lateral_connection_count": int(result.lateral_connection_count),
+        "lateral_branchpoint_count": int(result.lateral_branchpoint_count),
+        "lateral_terminal_count": int(result.lateral_terminal_count),
+        "lateral_total_geodesic_len": float(result.lateral_total_geodesic_len),
+        "thin_lateral_support_score": float(result.thin_lateral_support_score),
+        "trunk_dominance_score": float(result.trunk_dominance_score),
+        "thicker_offpath_penalty": float(result.thicker_offpath_penalty),
+        "branch_switch_penalty": float(result.branch_switch_penalty),
+        "trajectory_memory_score": float(result.trajectory_memory_score),
+        "downwardness": float(result.downwardness),
+        "initial_downwardness": float(result.initial_downwardness),
+        "ranked_candidates": result.ranked_candidates[:20],
+    }
+    return start_pt, end_pt, auto_info
 
 
 # ---------------------------------------------------------------------------

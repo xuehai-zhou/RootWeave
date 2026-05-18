@@ -38,8 +38,8 @@ Classification (for each cluster at each shell step):
        cluster will be re-examined at a larger r).  Otherwise the
        cluster is the outermost end of an unseen root → SEED.
 
-Graph BFS respects the root's actual connectivity, which matters in
-two concrete cases:
+Unlike the v2 spatial-proximity heuristics, graph BFS respects the
+root's actual connectivity:
   - Mid-shaft clusters on a straight root are correctly identified as
     continuations (graph reaches the unclaimed inner shaft) rather than
     falsely flagged as tips just because their outer neighbors were
@@ -52,6 +52,7 @@ The graph is built on non-main-root points only, so taproot proximity
 cannot leak into the BFS.
 """
 
+import warnings
 from dataclasses import dataclass, field
 from typing import List, Optional, Sequence
 
@@ -61,6 +62,12 @@ from sklearn.cluster import DBSCAN
 from sklearn.decomposition import PCA
 
 from .config import PipelineConfig
+
+warnings.filterwarnings(
+    "ignore",
+    message="'force_all_finite' was renamed to 'ensure_all_finite'.*",
+    category=FutureWarning,
+)
 
 
 @dataclass
@@ -238,9 +245,15 @@ def detect_tip_seeds(
 
         if n_in >= config.shell_min_cluster:
             shell_pts = points[shell_idx]
-            labels = DBSCAN(
-                eps=cluster_eps, min_samples=config.shell_min_cluster,
-            ).fit_predict(shell_pts)
+            with warnings.catch_warnings():
+                warnings.filterwarnings(
+                    "ignore",
+                    message="'force_all_finite' was renamed to 'ensure_all_finite'.*",
+                    category=FutureWarning,
+                )
+                labels = DBSCAN(
+                    eps=cluster_eps, min_samples=config.shell_min_cluster,
+                ).fit_predict(shell_pts)
 
             unique_labels = [int(l) for l in set(labels) if l != -1]
             n_clusters = len(unique_labels)
