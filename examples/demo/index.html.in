@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>RootWeave · v3.0.0 soybean demo</title>
+<style>{{STYLE}}</style>
+</head>
+<body>
+<main>
+<header>
+  <div><h1>RootWeave <span>v3.0.0</span></h1><p>Soybean root architecture</p></div>
+  <div class="sample">B2T3G16S3 <small>Public CT sample</small></div>
+</header>
+<figure id="viewer">
+  <div class="stage">
+    <canvas tabindex="0" id="plant" aria-label="Soybean root system. Use arrow keys to rotate, plus and minus to zoom, and Home to reset."></canvas>
+    <div class="reticle" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+    <div class="overlay"><span id="caption"></span><span id="hint">Drag to rotate</span></div>
+  </div>
+  <figcaption>
+    <button id="motion" class="round" aria-label="Pause rotation">
+      <svg viewBox="0 0 24 24"><path id="playIcon" d="M8 6v12M16 6v12"/></svg>
+    </button>
+    <div class="modes" role="group" aria-label="View">
+      <button data-mode="cloud" aria-pressed="true">Point cloud</button>
+      <button data-mode="skeleton" aria-pressed="false">Skeleton</button>
+      <button data-mode="branches" aria-pressed="false">Branches</button>
+    </div>
+    <button id="expand" class="round" aria-label="Expand view">
+      <svg viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5M9 20H4v-5"/></svg>
+    </button>
+  </figcaption>
+  <div class="inspector">
+    <select id="pick" aria-label="Inspect a reconstructed path"><option value="">All paths</option></select>
+    <span id="detail" aria-live="polite"></span>
+    <div class="zoom">
+      <button aria-label="Zoom out" id="out">−</button>
+      <button id="reset">Reset</button>
+      <button aria-label="Zoom in" id="in">+</button>
+    </div>
+  </div>
+</figure>
+<footer><p id="description"></p>
+<p>Drag to rotate · Shift-drag to pan · Scroll or pinch to zoom</p></footer>
+</main>
+<script id="specimen" type="application/json">{{SAMPLE}}</script>
+<script>{{SCRIPT}}</script>
+</body></html>

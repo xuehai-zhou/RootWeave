@@ -10,27 +10,27 @@ from typing import Dict, List, Optional
 import numpy as np
 import open3d as o3d
 
-
 MARKER_SIZE = 0.005
 
 # Neutral palette
-COLOR_CLOUD = [0.7, 0.7, 0.7]       # light gray for the full point cloud
-COLOR_MAIN_ROOT = [1.0, 0.1, 0.1]   # medium gray for the main root volume
-COLOR_BRANCH = [0.6, 0.6, 0.6]      # gray for branch clusters
+COLOR_CLOUD = [0.7, 0.7, 0.7]  # light gray for the full point cloud
+COLOR_MAIN_ROOT = [1.0, 0.1, 0.1]  # medium gray for the main root volume
+COLOR_BRANCH = [0.6, 0.6, 0.6]  # gray for branch clusters
 
 # Accent colors (used sparingly for overlays only)
-COLOR_PATH = [0.2, 0.2, 0.2]        # dark gray for path lines
-COLOR_PATH_NODE = [0.3, 0.3, 0.3]   # dark gray for path node spheres
-COLOR_START = [0.1, 0.1, 0.1]       # near-black for start point
-COLOR_ARROW = [0.4, 0.4, 0.4]       # gray for direction arrows
+COLOR_PATH = [0.2, 0.2, 0.2]  # dark gray for path lines
+COLOR_PATH_NODE = [0.3, 0.3, 0.3]  # dark gray for path node spheres
+COLOR_START = [0.1, 0.1, 0.1]  # near-black for start point
+COLOR_ARROW = [0.4, 0.4, 0.4]  # gray for direction arrows
 COLOR_BRANCH_ORIGIN = [0.5, 0.8, 1.0]  # light blue for branch starting points
-COLOR_SHELL = [0.85, 0.85, 0.75]      # warm light gray for the hollow cylinder shell
-COLOR_SHELL_CLUSTER = [0.9, 0.6, 0.2] # orange for shell clusters
+COLOR_SHELL = [0.85, 0.85, 0.75]  # warm light gray for the hollow cylinder shell
+COLOR_SHELL_CLUSTER = [0.9, 0.6, 0.2]  # orange for shell clusters
 
 
 # ---------------------------------------------------------------------------
 # Primitives
 # ---------------------------------------------------------------------------
+
 
 def create_sphere(
     center: np.ndarray, radius: float = 0.005, color: list = None, resolution: int = 20
@@ -64,9 +64,7 @@ def create_wireframe_sphere(
     return ls
 
 
-def create_path_lineset(
-    path_points: np.ndarray, color: list = None
-) -> o3d.geometry.LineSet:
+def create_path_lineset(path_points: np.ndarray, color: list = None) -> o3d.geometry.LineSet:
     """A line set connecting sequential points."""
     color = color or COLOR_PATH
     n = len(path_points)
@@ -116,9 +114,8 @@ def _rotate_arrow(arrow, direction):
 # High-level viewers
 # ---------------------------------------------------------------------------
 
-def show_point_cloud(
-    pcd: o3d.geometry.PointCloud, title: str = "Point Cloud"
-) -> None:
+
+def show_point_cloud(pcd: o3d.geometry.PointCloud, title: str = "Point Cloud") -> None:
     display = o3d.geometry.PointCloud(pcd)
     display.paint_uniform_color(COLOR_CLOUD)
     o3d.visualization.draw_geometries([display], window_name=title)
@@ -136,14 +133,13 @@ def show_path_on_cloud(
     line_set = create_path_lineset(path_points, color=COLOR_PATH)
     spheres = [
         create_sphere(
-            pt, radius=MARKER_SIZE,
+            pt,
+            radius=MARKER_SIZE,
             color=COLOR_START if i == 0 else COLOR_PATH_NODE,
         )
         for i, pt in enumerate(path_points)
     ]
-    o3d.visualization.draw_geometries(
-        [bg, line_set, *spheres], window_name=title
-    )
+    o3d.visualization.draw_geometries([bg, line_set, *spheres], window_name=title)
 
 
 def show_main_root(
@@ -192,9 +188,7 @@ def show_branches(
         centroid = np.mean(pts, axis=0)
 
         # Light blue sphere at the branch starting point
-        origin_sphere = create_sphere(
-            centroid, radius=MARKER_SIZE * 0.5, color=COLOR_BRANCH_ORIGIN
-        )
+        origin_sphere = create_sphere(centroid, radius=MARKER_SIZE * 0.5, color=COLOR_BRANCH_ORIGIN)
         vis.add_geometry(origin_sphere)
 
         if branch_directions and label in branch_directions:
@@ -222,10 +216,9 @@ def show_branch_paths(
     # Taproot path in red
     if taproot_path is not None and len(taproot_path) >= 2:
         geometries.append(create_path_lineset(taproot_path, color=[1, 0, 0]))
-        geometries.extend([
-            create_sphere(pt, radius=MARKER_SIZE, color=[1, 0, 0])
-            for pt in taproot_path
-        ])
+        geometries.extend(
+            [create_sphere(pt, radius=MARKER_SIZE, color=[1, 0, 0]) for pt in taproot_path]
+        )
 
     # Shade surrounding points slightly darker per branch
     if surrounding_indices:
@@ -239,6 +232,7 @@ def show_branch_paths(
 
     # Distinct color per path so trajectories are easy to follow
     import matplotlib.pyplot as plt
+
     cmap = plt.get_cmap("tab20")
 
     for idx, path in enumerate(paths):
@@ -248,14 +242,9 @@ def show_branch_paths(
         color = list(cmap(idx % 20)[:3])
 
         geometries.append(create_path_lineset(path_arr, color=color))
-        geometries.extend([
-            create_sphere(pt, radius=MARKER_SIZE, color=color)
-            for pt in path_arr
-        ])
+        geometries.extend([create_sphere(pt, radius=MARKER_SIZE, color=color) for pt in path_arr])
         # Slightly larger sphere at start of each branch
-        geometries.append(
-            create_sphere(path_arr[0], radius=MARKER_SIZE * 1.5, color=color)
-        )
+        geometries.append(create_sphere(path_arr[0], radius=MARKER_SIZE * 1.5, color=color))
 
     geometries.append(pcd)
     o3d.visualization.draw_geometries(geometries, window_name=title)
@@ -346,19 +335,19 @@ def show_shell_analysis(
 
     # Branch starting points as light blue spheres + direction arrows
     if branch_origins:
-        for label, origin in branch_origins.items():
+        for _label, origin in branch_origins.items():
             centroid = origin.points.mean(axis=0)
 
             # Light blue sphere
-            sphere = create_sphere(
-                centroid, radius=MARKER_SIZE * 0.67, color=COLOR_BRANCH_ORIGIN
-            )
+            sphere = create_sphere(centroid, radius=MARKER_SIZE * 0.67, color=COLOR_BRANCH_ORIGIN)
             geometries.append(sphere)
 
             # Direction arrow
             arr = create_arrow(
-                centroid, origin.direction,
-                length=0.03, color=COLOR_ARROW,
+                centroid,
+                origin.direction,
+                length=0.03,
+                color=COLOR_ARROW,
             )
             geometries.append(arr)
 
@@ -383,8 +372,5 @@ def _make_ring(
     v = np.cross(normal, u)
 
     angles = np.linspace(0, 2 * np.pi, n_segments, endpoint=False)
-    ring = np.array([
-        center + radius * (np.cos(a) * u + np.sin(a) * v)
-        for a in angles
-    ])
+    ring = np.array([center + radius * (np.cos(a) * u + np.sin(a) * v) for a in angles])
     return ring

@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=65"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rootweave"
+version = "5.0.0"
+description = "Reconstruct 3D soybean root skeletons from voxel masks"
+requires-python = ">=3.9"
+license = {file = "LICENSE"}
+dependencies = ["numpy", "scipy", "nibabel", "numba", "scikit-image>=0.22"]
+
+[project.optional-dependencies]
+v3 = ["scikit-learn", "networkx", "hdbscan", "open3d", "matplotlib"]
+dev = ["pytest>=7", "ruff==0.12.7"]
+
+[project.scripts]
+rootweave-v5 = "rootweave.v5.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["rootweave", "rootweave.*"]
+
+[tool.ruff]
+target-version = "py39"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "B"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

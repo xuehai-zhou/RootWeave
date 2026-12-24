@@ -20,8 +20,9 @@ import open3d as o3d
 @dataclass
 class NormParams:
     """Stores the normalization transform so it can be inverted on output."""
-    center: np.ndarray       # (3,) mean subtracted during normalization
-    scale: float             # scalar multiplied during normalization
+
+    center: np.ndarray  # (3,) mean subtracted during normalization
+    scale: float  # scalar multiplied during normalization
 
     def to_original(self, points: np.ndarray) -> np.ndarray:
         """Convert normalized points back to original coordinates."""
@@ -41,8 +42,9 @@ class VoxelGrid:
     cloud, so a crown/tip voxel chosen by the auto-detect algorithm can
     be matched to its nearest downsampled cloud point.
     """
-    mask: np.ndarray              # (X, Y, Z) bool
-    affine: np.ndarray            # (4, 4) voxel -> normalized-cloud coords
+
+    mask: np.ndarray  # (X, Y, Z) bool
+    affine: np.ndarray  # (4, 4) voxel -> normalized-cloud coords
 
     def voxel_to_norm(self, voxel_xyz: np.ndarray) -> np.ndarray:
         """Transform voxel coords to normalized point-cloud coords."""
@@ -155,9 +157,7 @@ def _load_nifti(
 
     voxel_coords = np.argwhere(mask)
     if voxel_coords.shape[0] == 0:
-        raise ValueError(
-            f"No voxels above threshold {threshold} in {file_path}"
-        )
+        raise ValueError(f"No voxels above threshold {threshold} in {file_path}")
 
     world_coords = voxel_coords.astype(np.float32) * CORRECT_SPACING
     pcd = o3d.geometry.PointCloud()
@@ -248,9 +248,7 @@ def pick_endpoints(
 
     picked = vis.get_picked_points()
     if len(picked) < 2:
-        raise RuntimeError(
-            f"Need 2 points, but only {len(picked)} were picked."
-        )
+        raise RuntimeError(f"Need 2 points, but only {len(picked)} were picked.")
 
     points = np.asarray(pcd.points)
     start = points[picked[0]]
@@ -259,17 +257,13 @@ def pick_endpoints(
     return start, end
 
 
-def save_endpoints(
-    path: str, indices: Tuple[int, int]
-) -> None:
+def save_endpoints(path: str, indices: Tuple[int, int]) -> None:
     """Save picked endpoint indices for reproducibility."""
     with open(path, "w") as f:
         json.dump({"start_index": indices[0], "end_index": indices[1]}, f)
 
 
-def load_endpoints(
-    path: str, points: np.ndarray
-) -> Tuple[np.ndarray, np.ndarray]:
+def load_endpoints(path: str, points: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
     """Load previously saved endpoint indices."""
     with open(path) as f:
         data = json.load(f)
@@ -316,22 +310,19 @@ def save_results(
         "all_points": norm_params.to_original(all_points),
         "main_root_points": norm_params.to_original(main_root_points),
         "taproot_path": norm_params.to_original(taproot_path) if taproot_path is not None else None,
-        "branch_paths": [
-            _denormalize_branch_path(bp, norm_params)
-            for bp in branch_paths
-        ],
+        "branch_paths": [_denormalize_branch_path(bp, norm_params) for bp in branch_paths],
         "config": config,
         "norm_params": norm_params,
     }
     if classified_branches is not None:
         data["classified_branches"] = [
-            _denormalize_classified_branch(cb, norm_params)
-            for cb in classified_branches
+            _denormalize_classified_branch(cb, norm_params) for cb in classified_branches
         ]
         data["version"] = "rootweave"
     if auto_endpoints is not None:
         data["auto_endpoints"] = _denormalize_auto_endpoints(
-            auto_endpoints, norm_params,
+            auto_endpoints,
+            norm_params,
         )
     with open(path, "wb") as f:
         pickle.dump(data, f, protocol=pickle.HIGHEST_PROTOCOL)
@@ -343,7 +334,8 @@ def save_results(
 
 
 def _denormalize_auto_endpoints(
-    info: dict, norm_params: NormParams,
+    info: dict,
+    norm_params: NormParams,
 ) -> dict:
     """Copy an auto-endpoints info dict and add original-scale crown/tip."""
     out = dict(info)
@@ -360,6 +352,7 @@ def _denormalize_classified_branch(cb, norm_params: NormParams) -> dict:
     """Convert a ClassifiedBranch (or equivalent dict) to a plain dict
     with coordinates in original physical units.
     """
+
     def get(attr, default=None):
         if hasattr(cb, attr):
             return getattr(cb, attr)

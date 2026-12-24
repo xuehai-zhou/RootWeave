@@ -80,11 +80,11 @@ import numpy as np
 import open3d as o3d
 
 # Component colors
-COLOR_CLOUD = [0.75, 0.75, 0.75]          # full point cloud — neutral gray
-COLOR_TAPROOT = [0.90, 0.10, 0.10]        # taproot centerline — red
+COLOR_CLOUD = [0.75, 0.75, 0.75]  # full point cloud — neutral gray
+COLOR_TAPROOT = [0.90, 0.10, 0.10]  # taproot centerline — red
 COLOR_TAPROOT_CLOUD = [1.00, 0.55, 0.55]  # main_root_points — salmon
-COLOR_UNKNOWN = [0.55, 0.55, 0.55]        # order-0 / unknown — gray
-COLOR_ATTACH = [0.0, 0.0, 0.0]            # attach markers + parent links — black
+COLOR_UNKNOWN = [0.55, 0.55, 0.55]  # order-0 / unknown — gray
+COLOR_ATTACH = [0.0, 0.0, 0.0]  # attach markers + parent links — black
 
 
 # Qualitative palettes for focused modes.
@@ -153,9 +153,7 @@ def create_lineset(pts, color):
         return None
     ls = o3d.geometry.LineSet(
         points=o3d.utility.Vector3dVector(pts),
-        lines=o3d.utility.Vector2iVector(
-            [[i, i + 1] for i in range(len(pts) - 1)]
-        ),
+        lines=o3d.utility.Vector2iVector([[i, i + 1] for i in range(len(pts) - 1)]),
     )
     ls.colors = o3d.utility.Vector3dVector([color] * (len(pts) - 1))
     return ls
@@ -164,6 +162,7 @@ def create_lineset(pts, color):
 # ---------------------------------------------------------------------------
 # Order → palette
 # ---------------------------------------------------------------------------
+
 
 def _color_for_order(order: int, idx_in_order: int, override: dict = None):
     """Pick a color based on root order, cycling within-order.
@@ -198,6 +197,7 @@ def _color_for_order(order: int, idx_in_order: int, override: dict = None):
 # ---------------------------------------------------------------------------
 # Component geometry helpers
 # ---------------------------------------------------------------------------
+
 
 def _show(geoms, window_name: str, point_size: float = 1.5):
     """Render geoms in an Open3D window with a configurable point size.
@@ -250,6 +250,7 @@ def _add_taproot_centerline(geoms, taproot_path, marker):
 # Classified view
 # ---------------------------------------------------------------------------
 
+
 def _visualize_classified(
     data,
     show_full_cloud: bool,
@@ -283,7 +284,9 @@ def _visualize_classified(
         )
         for i, cb in enumerate(of_this_order):
             label_to_color[cb["label"]] = _color_for_order(
-                order, i, override=color_override,
+                order,
+                i,
+                override=color_override,
             )
 
     per_order_count = {}
@@ -316,9 +319,8 @@ def _visualize_classified(
             # Only draw the link to the parent if the parent is VISIBLE
             if show_attach_links and cb.get("parent_label") is not None:
                 parent = label_to_entry.get(cb["parent_label"])
-                parent_visible = (
-                    parent is not None
-                    and (order_filter is None or parent["order"] in order_filter)
+                parent_visible = parent is not None and (
+                    order_filter is None or parent["order"] in order_filter
                 )
                 if parent_visible:
                     idx = cb.get("attachment_index_on_parent")
@@ -351,9 +353,7 @@ def _visualize_classified(
             palette_label = palette.lower()
         else:
             palette_label = f"{len(palette)} distinct hues"
-        base_name = {2: "secondaries", 3: "tertiaries"}.get(
-            order, f"order-{order} roots"
-        )
+        base_name = {2: "secondaries", 3: "tertiaries"}.get(order, f"order-{order} roots")
         print(f"  {base_name} ({palette_label}): {per_order_count[order]}")
     if n_hidden_links:
         print(
@@ -404,6 +404,7 @@ def _print_tree_summary(classified):
 # Legacy / raw view (pre-classification)
 # ---------------------------------------------------------------------------
 
+
 def _visualize_raw(data, show_full_cloud: bool, point_size: float = 1.5):
     all_points = data.get("all_points")
     taproot_path = data.get("taproot_path")
@@ -437,8 +438,7 @@ def _visualize_raw(data, show_full_cloud: bool, point_size: float = 1.5):
     if show_full_cloud and all_points is not None:
         print(f"  full cloud: {len(all_points)} points")
 
-    _show(geoms, "rootweave — RAW (pre-classification)",
-          point_size=point_size)
+    _show(geoms, "rootweave — RAW (pre-classification)", point_size=point_size)
 
 
 # ---------------------------------------------------------------------------
@@ -447,6 +447,7 @@ def _visualize_raw(data, show_full_cloud: bool, point_size: float = 1.5):
 
 # Each preset returns a set of display options; individual --no-* flags can
 # still override afterward.
+
 
 def _apply_mode(mode: str):
     """Map a mode name to display options.
@@ -457,17 +458,23 @@ def _apply_mode(mode: str):
     """
     if mode == "secondary":
         return dict(
-            full_cloud=True, taproot_cloud=True, order_filter={2},
+            full_cloud=True,
+            taproot_cloud=True,
+            order_filter={2},
             color_override={2: PALETTE_SECONDARY_FOCUSED},
         )
     if mode == "tertiary":
         return dict(
-            full_cloud=True, taproot_cloud=True, order_filter={3},
+            full_cloud=True,
+            taproot_cloud=True,
+            order_filter={3},
             color_override={3: PALETTE_TERTIARY_FOCUSED},
         )
     # "classified" / default — default palettes untouched
     return dict(
-        full_cloud=True, taproot_cloud=False, order_filter=None,
+        full_cloud=True,
+        taproot_cloud=False,
+        order_filter=None,
         color_override=None,
     )
 
@@ -475,6 +482,7 @@ def _apply_mode(mode: str):
 # ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
+
 
 def main():
     parser = argparse.ArgumentParser(
@@ -498,35 +506,46 @@ def main():
         ),
     )
     parser.add_argument(
-        "--raw", action="store_true",
+        "--raw",
+        action="store_true",
         help="Alias for --mode raw.  Kept for backward compatibility.",
     )
     parser.add_argument(
-        "--no-cloud", action="store_true",
+        "--no-cloud",
+        action="store_true",
         help="Hide the full point cloud (effective in classified / raw modes).",
     )
     parser.add_argument(
-        "--cloud", action="store_true",
+        "--cloud",
+        action="store_true",
         help="Force-enable the full point cloud in focused modes.",
     )
     parser.add_argument(
-        "--no-taproot-cloud", action="store_true",
+        "--no-taproot-cloud",
+        action="store_true",
         help="Hide the taproot point cloud (main_root_points).",
     )
     parser.add_argument(
-        "--taproot-cloud", action="store_true",
+        "--taproot-cloud",
+        action="store_true",
         help="Force-enable the taproot point cloud in classified / raw modes.",
     )
     parser.add_argument(
-        "--no-attach-links", action="store_true",
+        "--no-attach-links",
+        action="store_true",
         help="Don't draw the black lines linking tertiaries to their parents.",
     )
     parser.add_argument(
-        "--order", type=int, nargs="+", default=None,
+        "--order",
+        type=int,
+        nargs="+",
+        default=None,
         help="Override mode's order filter (e.g. --order 2 3).",
     )
     parser.add_argument(
-        "--point-size", type=float, default=1.5,
+        "--point-size",
+        type=float,
+        default=1.5,
         help=(
             "Open3D point-size for the rendering.  Smaller values keep "
             "the full cloud from visually blocking the paths.  Default 1.5."
@@ -548,16 +567,11 @@ def main():
     if args.raw:
         mode = "raw"
     if mode in ("classified", "secondary", "tertiary") and not has_classified:
-        print(
-            "  (classified_branches missing in this pickle → falling back to raw)"
-        )
+        print("  (classified_branches missing in this pickle → falling back to raw)")
         mode = "raw"
 
     print(f"Loaded: {input_path}")
-    print(
-        f"  version: {data.get('version', 'legacy')}  |  "
-        f"mode: {mode}"
-    )
+    print(f"  version: {data.get('version', 'legacy')}  |  mode: {mode}")
 
     if mode == "raw":
         show_full_cloud = not args.no_cloud

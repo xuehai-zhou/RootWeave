@@ -1,8 +1,2 @@
-numpy
-scipy
-scikit-learn
-networkx
-hdbscan
-nibabel
-open3d
-matplotlib
+# Full source checkout including the v3 workflow
+.[v3]

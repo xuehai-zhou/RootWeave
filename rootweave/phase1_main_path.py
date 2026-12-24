@@ -16,8 +16,8 @@ from scipy.spatial import KDTree
 
 from .config import PipelineConfig
 from .graph import (
-    build_knn_graph,
     adjust_weights_by_density,
+    build_knn_graph,
     compute_avg_distance,
     find_nearest_node,
     find_shortest_path,
@@ -26,8 +26,8 @@ from .graph import (
 
 @dataclass
 class MainPathResult:
-    path_points: np.ndarray       # (M, 3) centered centerline coordinates
-    avg_distance: float           # mean nearest-neighbor distance in the cloud
+    path_points: np.ndarray  # (M, 3) centered centerline coordinates
+    avg_distance: float  # mean nearest-neighbor distance in the cloud
 
 
 def extract_main_path(
@@ -64,19 +64,14 @@ def extract_main_path(
 
     # --- Stage 1: graph-based shortest path (correct topology) ---
     graph = build_knn_graph(points, k=config.knn_k)
-    adjusted = adjust_weights_by_density(
-        copy.deepcopy(graph), points, radius=avg_distance
-    )
+    adjusted = adjust_weights_by_density(copy.deepcopy(graph), points, radius=avg_distance)
 
     source = find_nearest_node(points, start_point)
     target = find_nearest_node(points, end_point)
     path_indices = find_shortest_path(adjusted, source, target)
     raw_path = points[path_indices]
 
-    print(
-        f"Main path (graph): {len(path_indices)} nodes, "
-        f"avg_distance={avg_distance:.6f}"
-    )
+    print(f"Main path (graph): {len(path_indices)} nodes, avg_distance={avg_distance:.6f}")
 
     # --- Stage 2: pre-smooth the raw graph path ---
     # The Dijkstra path zigzags between surface points. Heavy smoothing
@@ -90,17 +85,19 @@ def extract_main_path(
     plane_tolerance = avg_distance * config.centering_tolerance_k
 
     current_path = smoothed
-    for iteration in range(config.centering_iterations):
+    for _iteration in range(config.centering_iterations):
         tangents = _compute_tangents(current_path, sigma=config.tangent_sigma)
         current_path = _center_one_pass(
-            current_path, tangents, points, tree,
-            search_radius, plane_tolerance,
+            current_path,
+            tangents,
+            points,
+            tree,
+            search_radius,
+            plane_tolerance,
             min_cluster_size=config.min_cluster_size,
         )
         # Light smoothing between iterations to prevent jitter accumulation
-        current_path = _smooth_path(
-            current_path, sigma=config.centering_smooth_sigma
-        )
+        current_path = _smooth_path(current_path, sigma=config.centering_smooth_sigma)
 
     # Pin endpoints to the user-picked positions
     current_path[0] = points[source]
@@ -172,9 +169,7 @@ def _extract_primary_cluster(
         # Too few points to meaningfully cluster — use all of them
         return plane_points
 
-    clusterer = hdbscan.HDBSCAN(
-        min_cluster_size=min_cluster_size, gen_min_span_tree=True
-    )
+    clusterer = hdbscan.HDBSCAN(min_cluster_size=min_cluster_size, gen_min_span_tree=True)
     labels = clusterer.fit_predict(plane_points)
 
     unique_labels = set(labels)
@@ -205,9 +200,7 @@ def _smooth_path(path: np.ndarray, sigma: float) -> np.ndarray:
     return smoothed
 
 
-def _compute_tangents(
-    path_points: np.ndarray, sigma: float = 3.0
-) -> np.ndarray:
+def _compute_tangents(path_points: np.ndarray, sigma: float = 3.0) -> np.ndarray:
     """Smoothed unit tangent vectors along a path."""
     tangents = np.gradient(path_points, axis=0)
     for axis in range(3):

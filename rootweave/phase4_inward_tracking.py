@@ -60,13 +60,14 @@ class BranchPath:
     label: int
     path: List[np.ndarray]
     surrounding_indices: List[int]
-    parent: str                       # "taproot" | "lateral" | "unknown"
+    parent: str  # "taproot" | "lateral" | "unknown"
     parent_label: Optional[int] = None  # if parent is a lateral, its label
 
 
 # ===========================================================================
 # Public API
 # ===========================================================================
+
 
 def grow_inward_from_seeds(
     all_points: np.ndarray,
@@ -90,7 +91,8 @@ def grow_inward_from_seeds(
     print("Building KNN graph for bend recovery...")
     graph_all = adjust_weights_by_density(
         copy.deepcopy(build_knn_graph(all_points, k=config.knn_k)),
-        all_points, radius=avg_distance,
+        all_points,
+        radius=avg_distance,
     )
 
     base_nbr = avg_distance * config.neighborhood_k
@@ -112,10 +114,19 @@ def grow_inward_from_seeds(
     for seed in ordered:
         path, surr, stop_reason, parent_label = _track_one_seed(
             seed,
-            all_points, tree_all, graph_all,
-            path_points, path_tree, tangents, radii,
-            finished_tree, finished_labels,
-            base_nbr, base_step, base_snap, other_path_r,
+            all_points,
+            tree_all,
+            graph_all,
+            path_points,
+            path_tree,
+            tangents,
+            radii,
+            finished_tree,
+            finished_labels,
+            base_nbr,
+            base_step,
+            base_snap,
+            other_path_r,
             config,
         )
         if len(path) < 2:
@@ -154,6 +165,7 @@ def grow_inward_from_seeds(
 # ===========================================================================
 # Per-seed inward tracker
 # ===========================================================================
+
 
 def _track_one_seed(
     seed: ShellSeed,
@@ -199,9 +211,16 @@ def _track_one_seed(
 
         # --- Arrival at taproot ---
         should_stop, snap_pt = _check_taproot_arrival(
-            current, all_points, tree_all,
-            path_points, path_tree, tangents, radii,
-            config, min_perp_dist, moving_away_count,
+            current,
+            all_points,
+            tree_all,
+            path_points,
+            path_tree,
+            tangents,
+            radii,
+            config,
+            min_perp_dist,
+            moving_away_count,
         )
         if should_stop:
             if snap_pt is not None:
@@ -217,10 +236,7 @@ def _track_one_seed(
             moving_away_count += 1
 
         # --- Arrival at a previously finished lateral ---
-        if (
-            finished_tree is not None
-            and step_i >= config.other_path_min_steps
-        ):
+        if finished_tree is not None and step_i >= config.other_path_min_steps:
             d, nn_idx = finished_tree.query(current)
             if d < other_path_r:
                 parent_label = finished_labels[int(nn_idx)]
@@ -234,17 +250,34 @@ def _track_one_seed(
 
         # --- One PCA step, with recovery if it stalls or bends too hard ---
         result = _pca_step(
-            current, direction, all_points, tree_all,
-            base_nbr, base_step, base_snap, smooth,
-            config.pca_min_points, bias=bias,
+            current,
+            direction,
+            all_points,
+            tree_all,
+            base_nbr,
+            base_step,
+            base_snap,
+            smooth,
+            config.pca_min_points,
+            bias=bias,
         )
 
         if result is not None:
             next_pt, new_dir, cosine = result
             if cosine < config.min_step_cosine:
                 recovered = _recover_step(
-                    current, direction, path, all_points, tree_all, graph_all,
-                    base_nbr, base_step, base_snap, smooth, config, bias,
+                    current,
+                    direction,
+                    path,
+                    all_points,
+                    tree_all,
+                    graph_all,
+                    base_nbr,
+                    base_step,
+                    base_snap,
+                    smooth,
+                    config,
+                    bias,
                     allow_recovery,
                 )
                 if recovered is None:
@@ -266,8 +299,18 @@ def _track_one_seed(
         else:
             # PCA failed outright — try recovery
             recovered = _recover_step(
-                current, direction, path, all_points, tree_all, graph_all,
-                base_nbr, base_step, base_snap, smooth, config, bias,
+                current,
+                direction,
+                path,
+                all_points,
+                tree_all,
+                graph_all,
+                base_nbr,
+                base_step,
+                base_snap,
+                smooth,
+                config,
+                bias,
                 allow_recovery,
             )
             if recovered is None:
@@ -304,18 +347,34 @@ def _recover_step(
         return None
 
     probe = _probe_directions(
-        current, direction, all_points, tree,
-        base_nbr, base_step, base_snap, smooth,
-        config.pca_min_points, config.min_step_cosine, bias,
+        current,
+        direction,
+        all_points,
+        tree,
+        base_nbr,
+        base_step,
+        base_snap,
+        smooth,
+        config.pca_min_points,
+        config.min_step_cosine,
+        bias,
     )
     if probe is not None:
         next_pt, new_dir, _ = probe
         return next_pt, new_dir
 
     guided = _graph_guided_step(
-        current, path, all_points, tree, graph,
-        base_nbr, base_step, base_snap, smooth,
-        config.pca_min_points, bias,
+        current,
+        path,
+        all_points,
+        tree,
+        graph,
+        base_nbr,
+        base_step,
+        base_snap,
+        smooth,
+        config.pca_min_points,
+        bias,
     )
     if guided is not None:
         return guided
@@ -326,6 +385,7 @@ def _recover_step(
 # ===========================================================================
 # Inward bias
 # ===========================================================================
+
 
 def _compute_inward_bias(
     current: np.ndarray,
@@ -375,6 +435,7 @@ def _compute_inward_bias(
 # ===========================================================================
 # Taproot arrival check
 # ===========================================================================
+
 
 def _check_taproot_arrival(
     current: np.ndarray,
@@ -464,6 +525,7 @@ def _compute_tangents(path_points: np.ndarray, sigma: float = 3.0) -> np.ndarray
 # Starting-point snap
 # ===========================================================================
 
+
 def _snap_to_root_center(
     centroid: np.ndarray,
     all_points: np.ndarray,
@@ -507,6 +569,7 @@ def _snap_to_root_center(
 # ===========================================================================
 # Single PCA step
 # ===========================================================================
+
 
 def _pca_step(
     current: np.ndarray,
@@ -572,7 +635,12 @@ def _pca_step(
     # Step + cross-sectional centering snap
     candidate = current + step_sz * blended
     next_pt = _cross_section_snap(
-        candidate, blended, all_points, tree, snap_r, min_pts,
+        candidate,
+        blended,
+        all_points,
+        tree,
+        snap_r,
+        min_pts,
     )
     if next_pt is None:
         return None
@@ -596,6 +664,7 @@ def _pca_step(
 # ===========================================================================
 # Cross-sectional snapping
 # ===========================================================================
+
 
 def _cross_section_snap(
     candidate: np.ndarray,
@@ -715,6 +784,7 @@ def _filter_to_nearest_cluster(
 # Recovery: local direction probing
 # ===========================================================================
 
+
 def _probe_directions(
     current: np.ndarray,
     direction: np.ndarray,
@@ -750,8 +820,15 @@ def _probe_directions(
             probe_dir /= np.linalg.norm(probe_dir)
 
             result = _pca_step(
-                current, probe_dir, all_points, tree,
-                base_nbr, base_step, base_snap, smooth, min_pts,
+                current,
+                probe_dir,
+                all_points,
+                tree,
+                base_nbr,
+                base_step,
+                base_snap,
+                smooth,
+                min_pts,
                 bias=bias,
             )
             if result is None:
@@ -776,6 +853,7 @@ def _probe_directions(
 # ===========================================================================
 # Recovery: graph-guided lookahead (suggests a direction, does NOT jump)
 # ===========================================================================
+
 
 def _graph_guided_step(
     current: np.ndarray,
@@ -803,7 +881,10 @@ def _graph_guided_step(
     search_r = base_nbr * 2
     try:
         local_dists = nx.single_source_dijkstra_path_length(
-            graph, cur_node, cutoff=search_r, weight="weight",
+            graph,
+            cur_node,
+            cutoff=search_r,
+            weight="weight",
         )
     except nx.NetworkXError:
         return None
@@ -862,8 +943,15 @@ def _graph_guided_step(
     target_dir /= tn
 
     result = _pca_step(
-        current, target_dir, all_points, tree,
-        base_nbr, base_step, base_snap, smooth, min_pts,
+        current,
+        target_dir,
+        all_points,
+        tree,
+        base_nbr,
+        base_step,
+        base_snap,
+        smooth,
+        min_pts,
         bias=bias,
     )
     if result is not None:

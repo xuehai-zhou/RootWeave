@@ -56,6 +56,7 @@ TRAITS_DIR = Path("traits")
 # I/O
 # ---------------------------------------------------------------------------
 
+
 def load_result(path):
     with open(path, "rb") as f:
         return pickle.load(f)
@@ -64,6 +65,7 @@ def load_result(path):
 # ---------------------------------------------------------------------------
 # Path utilities
 # ---------------------------------------------------------------------------
+
 
 def _get_path_array(obj):
     """Extract the path from either a classified-branch dict or a BranchPath."""
@@ -115,6 +117,7 @@ def angle_between(v1, v2):
 # Volume / surface area via frustum (truncated-cone) segments
 # ---------------------------------------------------------------------------
 
+
 def estimate_tube_geometry(path_arr, all_points, tree):
     if len(path_arr) < 2:
         return 0.0, 0.0, []
@@ -124,18 +127,17 @@ def estimate_tube_geometry(path_arr, all_points, tree):
     norms[norms == 0] = 1.0
     tangents = tangents / norms
 
-    radii = np.array([
-        _local_radius(pt, tangent, all_points, tree)
-        for pt, tangent in zip(path_arr, tangents)
-    ])
+    radii = np.array(
+        [_local_radius(pt, tangent, all_points, tree) for pt, tangent in zip(path_arr, tangents)]
+    )
 
     volume = 0.0
     surface = 0.0
     for i in range(len(path_arr) - 1):
         seg_len = np.linalg.norm(path_arr[i + 1] - path_arr[i])
         r1, r2 = radii[i], radii[i + 1]
-        volume  += np.pi * seg_len * (r1 ** 2 + r1 * r2 + r2 ** 2) / 3.0
-        surface += np.pi * (r1 + r2) * np.sqrt(seg_len ** 2 + (r1 - r2) ** 2)
+        volume += np.pi * seg_len * (r1**2 + r1 * r2 + r2**2) / 3.0
+        surface += np.pi * (r1 + r2) * np.sqrt(seg_len**2 + (r1 - r2) ** 2)
     surface += np.pi * radii[0] ** 2 + np.pi * radii[-1] ** 2
     return float(volume), float(surface), radii.tolist()
 
@@ -156,6 +158,7 @@ def _local_radius(point, tangent, all_points, tree, search_k=20):
 # ---------------------------------------------------------------------------
 # Parent-angle helper
 # ---------------------------------------------------------------------------
+
 
 def _parent_local_direction(parent_path_arr, attach_idx, window=6):
     """PCA direction of the parent's path in a short window around the
@@ -178,6 +181,7 @@ def _parent_local_direction(parent_path_arr, attach_idx, window=6):
 # Input normalization: accept new (classified) or legacy (branch_paths) pickles
 # ---------------------------------------------------------------------------
 
+
 def _collect_branches(data):
     """Return (branches, source) where branches is a list of dicts/dataclasses
     each exposing: path, order, classification, parent_label,
@@ -190,21 +194,24 @@ def _collect_branches(data):
     legacy = data.get("branch_paths", [])
     synth = []
     for i, bp in enumerate(legacy):
-        synth.append({
-            "label": _get(bp, "label", i),
-            "order": 2,  # treat all legacy branches as secondaries
-            "classification": "legacy",
-            "parent_label": None,
-            "attachment_point": None,
-            "attachment_index_on_parent": None,
-            "path": list(_get_path_array(bp)),
-        })
+        synth.append(
+            {
+                "label": _get(bp, "label", i),
+                "order": 2,  # treat all legacy branches as secondaries
+                "classification": "legacy",
+                "parent_label": None,
+                "attachment_point": None,
+                "attachment_index_on_parent": None,
+                "path": list(_get_path_array(bp)),
+            }
+        )
     return synth, "legacy"
 
 
 # ---------------------------------------------------------------------------
 # Main trait computation
 # ---------------------------------------------------------------------------
+
 
 def compute_traits(data):
     all_points = data["all_points"]
@@ -251,25 +258,27 @@ def compute_traits(data):
                 par_dir = _parent_local_direction(parent_arr, attach_idx)
                 angle_parent = angle_between(pca_dir, par_dir)
 
-        branch_traits.append({
-            "label": int(_get(b, "label", i)),
-            "order": order,
-            "classification": _get(b, "classification", "legacy"),
-            "parent_label": parent_label,
-            "length_mm": round(length, 3),
-            "angle_to_taproot_deg": round(angle_tap, 2),
-            "angle_to_parent_deg": (
-                round(angle_parent, 2) if angle_parent is not None else None
-            ),
-            "absolute_angle_deg": round(abs_angle, 2),
-            "volume_mm3": round(vol, 4),
-            "surface_area_mm2": round(sa, 4),
-            "n_nodes": int(len(path_arr)),
-            "mean_radius_mm": round(float(np.mean(radii)), 4) if radii else 0.0,
-        })
+        branch_traits.append(
+            {
+                "label": int(_get(b, "label", i)),
+                "order": order,
+                "classification": _get(b, "classification", "legacy"),
+                "parent_label": parent_label,
+                "length_mm": round(length, 3),
+                "angle_to_taproot_deg": round(angle_tap, 2),
+                "angle_to_parent_deg": (
+                    round(angle_parent, 2) if angle_parent is not None else None
+                ),
+                "absolute_angle_deg": round(abs_angle, 2),
+                "volume_mm3": round(vol, 4),
+                "surface_area_mm2": round(sa, 4),
+                "n_nodes": int(len(path_arr)),
+                "mean_radius_mm": round(float(np.mean(radii)), 4) if radii else 0.0,
+            }
+        )
 
-        totals["length"]  += length
-        totals["volume"]  += vol
+        totals["length"] += length
+        totals["volume"] += vol
         totals["surface"] += sa
         count_by_order[order] = count_by_order.get(order, 0) + 1
 
@@ -287,17 +296,13 @@ def compute_traits(data):
         "taproot_absolute_angle_deg": round(tap_abs_angle, 2),
         "taproot_volume_mm3": round(tap_vol, 4),
         "taproot_surface_area_mm2": round(tap_sa, 4),
-        "taproot_mean_radius_mm": (
-            round(float(np.mean(tap_radii)), 4) if tap_radii else 0.0
-        ),
+        "taproot_mean_radius_mm": (round(float(np.mean(tap_radii)), 4) if tap_radii else 0.0),
         "total_root_length_mm": round(tap_length + totals["length"], 3),
         "total_root_volume_mm3": round(tap_vol + totals["volume"], 4),
         "total_root_surface_area_mm2": round(tap_sa + totals["surface"], 4),
         "n_secondary_roots": count_by_order.get(2, 0),
         "n_tertiary_roots": count_by_order.get(3, 0),
-        "n_higher_order_roots": sum(
-            n for o, n in count_by_order.items() if o >= 4
-        ),
+        "n_higher_order_roots": sum(n for o, n in count_by_order.items() if o >= 4),
         "depth_mm": round(depth, 3),
         "width_mm": round(width, 3),
     }
@@ -308,6 +313,7 @@ def compute_traits(data):
 # ---------------------------------------------------------------------------
 # Output
 # ---------------------------------------------------------------------------
+
 
 def print_traits(summary, branch_traits):
     print("\n" + "=" * 72)
@@ -338,22 +344,26 @@ def print_traits(summary, branch_traits):
         label = order_name.get(order, f"ORDER {order}")
         rows = sorted(by_order[order], key=lambda x: x["label"])
         print(f"\n--- {label} ({len(rows)}) ---")
-        print(f"  {'ID':>4s} {'parent':>7s} {'class':>18s} "
-              f"{'Length':>9s} {'A→tap':>7s} {'A→par':>7s} {'Abs':>7s} "
-              f"{'Vol':>10s} {'SurfA':>10s} {'N':>4s} {'MeanR':>7s}")
+        print(
+            f"  {'ID':>4s} {'parent':>7s} {'class':>18s} "
+            f"{'Length':>9s} {'A→tap':>7s} {'A→par':>7s} {'Abs':>7s} "
+            f"{'Vol':>10s} {'SurfA':>10s} {'N':>4s} {'MeanR':>7s}"
+        )
         for bt in rows:
             p = "-" if bt["parent_label"] is None else str(bt["parent_label"])
             ap = "-" if bt["angle_to_parent_deg"] is None else f"{bt['angle_to_parent_deg']:.1f}"
-            print(f"  {bt['label']:4d} {p:>7s} "
-                  f"{bt['classification']:>18s} "
-                  f"{bt['length_mm']:9.2f} "
-                  f"{bt['angle_to_taproot_deg']:7.1f} "
-                  f"{ap:>7s} "
-                  f"{bt['absolute_angle_deg']:7.1f} "
-                  f"{bt['volume_mm3']:10.4f} "
-                  f"{bt['surface_area_mm2']:10.4f} "
-                  f"{bt['n_nodes']:4d} "
-                  f"{bt['mean_radius_mm']:7.4f}")
+            print(
+                f"  {bt['label']:4d} {p:>7s} "
+                f"{bt['classification']:>18s} "
+                f"{bt['length_mm']:9.2f} "
+                f"{bt['angle_to_taproot_deg']:7.1f} "
+                f"{ap:>7s} "
+                f"{bt['absolute_angle_deg']:7.1f} "
+                f"{bt['volume_mm3']:10.4f} "
+                f"{bt['surface_area_mm2']:10.4f} "
+                f"{bt['n_nodes']:4d} "
+                f"{bt['mean_radius_mm']:7.4f}"
+            )
 
 
 def save_traits(summary, branch_traits, sample_name):
@@ -362,10 +372,9 @@ def save_traits(summary, branch_traits, sample_name):
     json_path = TRAITS_DIR / f"{sample_name}.json"
     with open(json_path, "w") as f:
         json.dump(
-            {"sample": sample_name,
-             "summary": summary,
-             "lateral_roots": branch_traits},
-            f, indent=2,
+            {"sample": sample_name, "summary": summary, "lateral_roots": branch_traits},
+            f,
+            indent=2,
         )
     print(f"\nJSON saved to {json_path}")
 
@@ -384,29 +393,34 @@ def save_traits(summary, branch_traits, sample_name):
             for bt in branch_traits:
                 by_order.setdefault(bt["order"], []).append(bt)
             for order in sorted(by_order):
-                label = {2: "SECONDARIES", 3: "TERTIARIES"}.get(
-                    order, f"ORDER {order}"
-                )
+                label = {2: "SECONDARIES", 3: "TERTIARIES"}.get(order, f"ORDER {order}")
                 rows = sorted(by_order[order], key=lambda x: x["label"])
                 f.write(f"{label} ({len(rows)})\n")
                 f.write("-" * 80 + "\n")
-                f.write(f"  {'ID':>4s} {'parent':>7s} {'class':>18s} "
-                        f"{'Length':>9s} {'A→tap':>7s} {'A→par':>7s} {'Abs':>7s} "
-                        f"{'Vol':>10s} {'SurfA':>10s} {'N':>4s} {'MeanR':>7s}\n")
+                f.write(
+                    f"  {'ID':>4s} {'parent':>7s} {'class':>18s} "
+                    f"{'Length':>9s} {'A→tap':>7s} {'A→par':>7s} {'Abs':>7s} "
+                    f"{'Vol':>10s} {'SurfA':>10s} {'N':>4s} {'MeanR':>7s}\n"
+                )
                 for bt in rows:
                     p = "-" if bt["parent_label"] is None else str(bt["parent_label"])
-                    ap = ("-" if bt["angle_to_parent_deg"] is None
-                          else f"{bt['angle_to_parent_deg']:.1f}")
-                    f.write(f"  {bt['label']:4d} {p:>7s} "
-                            f"{bt['classification']:>18s} "
-                            f"{bt['length_mm']:9.2f} "
-                            f"{bt['angle_to_taproot_deg']:7.1f} "
-                            f"{ap:>7s} "
-                            f"{bt['absolute_angle_deg']:7.1f} "
-                            f"{bt['volume_mm3']:10.4f} "
-                            f"{bt['surface_area_mm2']:10.4f} "
-                            f"{bt['n_nodes']:4d} "
-                            f"{bt['mean_radius_mm']:7.4f}\n")
+                    ap = (
+                        "-"
+                        if bt["angle_to_parent_deg"] is None
+                        else f"{bt['angle_to_parent_deg']:.1f}"
+                    )
+                    f.write(
+                        f"  {bt['label']:4d} {p:>7s} "
+                        f"{bt['classification']:>18s} "
+                        f"{bt['length_mm']:9.2f} "
+                        f"{bt['angle_to_taproot_deg']:7.1f} "
+                        f"{ap:>7s} "
+                        f"{bt['absolute_angle_deg']:7.1f} "
+                        f"{bt['volume_mm3']:10.4f} "
+                        f"{bt['surface_area_mm2']:10.4f} "
+                        f"{bt['n_nodes']:4d} "
+                        f"{bt['mean_radius_mm']:7.4f}\n"
+                    )
                 f.write("\n")
 
     print(f"Text table saved to {txt_path}")
@@ -415,6 +429,7 @@ def save_traits(summary, branch_traits, sample_name):
 # ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
+
 
 def main():
     parser = argparse.ArgumentParser(description="Compute root-system traits")

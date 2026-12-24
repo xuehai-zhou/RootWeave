@@ -31,11 +31,12 @@ import numpy as np
 from scipy.ndimage import (
     convolve,
     distance_transform_edt,
+)
+from scipy.ndimage import (
     label as cc_label,
 )
 from scipy.spatial import cKDTree
 from skimage.morphology import skeletonize
-
 
 Voxel = Tuple[int, int, int]
 
@@ -176,11 +177,7 @@ def detect_taproot_endpoints(
     if crown is None:
         raise RuntimeError("No crown voxel found in skeleton")
 
-    endpoints = [
-        v
-        for v, deg in degree.items()
-        if deg <= 1 and v not in top_cluster and v != crown
-    ]
+    endpoints = [v for v, deg in degree.items() if deg <= 1 and v not in top_cluster and v != crown]
     if not endpoints:
         endpoints = [v for v in degree if v != crown]
 
@@ -357,11 +354,7 @@ def _choose_top_cluster_crown(
     radius_hint = float(np.percentile(skel_radii, 75)) if len(skel_radii) else 1.0
     top_band_depth = int(np.clip(math.ceil(radius_hint * 1.5), 2, 12))
 
-    band_nodes = {
-        tuple(int(v) for v in c)
-        for c in coords
-        if int(c[1]) <= min_y + top_band_depth
-    }
+    band_nodes = {tuple(int(v) for v in c) for c in coords if int(c[1]) <= min_y + top_band_depth}
     min_y_nodes = {v for v in band_nodes if v[1] == min_y}
     if not band_nodes:
         return None, set()
@@ -478,11 +471,7 @@ def _score_candidate_paths(
         if len(path) >= 2:
             endpoint_paths.append((ep, path, _path_geodesic_prefix_lengths(path)))
 
-    downward = [
-        item
-        for item in endpoint_paths
-        if max(v[1] for v in item[1]) > crown[1]
-    ]
+    downward = [item for item in endpoint_paths if max(v[1] for v in item[1]) > crown[1]]
     if downward:
         endpoint_paths = downward
 
@@ -522,56 +511,70 @@ def _score_candidate_paths(
         )
         y_span = max(0.0, float(max(v[1] for v in path) - crown[1]))
 
-        raw.append({
-            "endpoint_xyz": list(ep),
-            "path_voxels": int(len(path)),
-            "path_geodesic_len": path_len,
-            "y_span": y_span,
-            "endpoint_support_count": int(supported_endpoints),
-            "mean_shared_prefix": float(np.mean(shared_prefixes)) if shared_prefixes else 0.0,
-            "branchpoint_count": int(branchpoints),
-            "mean_radius": float(np.mean(radii)),
-            "p75_radius": float(np.percentile(radii, 75)),
-            "p90_radius": float(np.percentile(radii, 90)),
-            "min_radius_after_crown": _min_radius_after_prefix(radii),
-            "radius_stability": _radius_stability_score(radii),
-            "centeredness": _centeredness_score(path, centerline),
-            "terminal_centeredness": _terminal_centeredness_score(path, centerline),
-            "curvature_penalty": _curvature_penalty(path),
-            "early_lateral_drift": _early_lateral_drift(path),
-            "downwardness": _downwardness_score(path),
-            "initial_downwardness": _initial_downwardness_score(path),
-            "trajectory_memory_score": _trajectory_memory_score(
-                path,
-                window=trajectory_window,
-                gravity_decay=gravity_decay,
-                late_gravity_floor=late_gravity_floor,
-            ),
-            "pca_linearity": _pca_linearity_score(path),
-            **lateral,
-            **trunk,
-            "_path": path,
-        })
+        raw.append(
+            {
+                "endpoint_xyz": list(ep),
+                "path_voxels": int(len(path)),
+                "path_geodesic_len": path_len,
+                "y_span": y_span,
+                "endpoint_support_count": int(supported_endpoints),
+                "mean_shared_prefix": float(np.mean(shared_prefixes)) if shared_prefixes else 0.0,
+                "branchpoint_count": int(branchpoints),
+                "mean_radius": float(np.mean(radii)),
+                "p75_radius": float(np.percentile(radii, 75)),
+                "p90_radius": float(np.percentile(radii, 90)),
+                "min_radius_after_crown": _min_radius_after_prefix(radii),
+                "radius_stability": _radius_stability_score(radii),
+                "centeredness": _centeredness_score(path, centerline),
+                "terminal_centeredness": _terminal_centeredness_score(path, centerline),
+                "curvature_penalty": _curvature_penalty(path),
+                "early_lateral_drift": _early_lateral_drift(path),
+                "downwardness": _downwardness_score(path),
+                "initial_downwardness": _initial_downwardness_score(path),
+                "trajectory_memory_score": _trajectory_memory_score(
+                    path,
+                    window=trajectory_window,
+                    gravity_decay=gravity_decay,
+                    late_gravity_floor=late_gravity_floor,
+                ),
+                "pca_linearity": _pca_linearity_score(path),
+                **lateral,
+                **trunk,
+                "_path": path,
+            }
+        )
 
     if not raw:
         return [], []
 
     metrics = {
-        "endpoint_support_count": np.asarray([r["endpoint_support_count"] for r in raw], dtype=np.float32),
+        "endpoint_support_count": np.asarray(
+            [r["endpoint_support_count"] for r in raw], dtype=np.float32
+        ),
         "mean_shared_prefix": np.asarray([r["mean_shared_prefix"] for r in raw], dtype=np.float32),
         "branchpoint_count": np.asarray([r["branchpoint_count"] for r in raw], dtype=np.float32),
         "p75_radius": np.asarray([r["p75_radius"] for r in raw], dtype=np.float32),
         "p90_radius": np.asarray([r["p90_radius"] for r in raw], dtype=np.float32),
-        "min_radius_after_crown": np.asarray([r["min_radius_after_crown"] for r in raw], dtype=np.float32),
+        "min_radius_after_crown": np.asarray(
+            [r["min_radius_after_crown"] for r in raw], dtype=np.float32
+        ),
         "centeredness": np.asarray([r["centeredness"] for r in raw], dtype=np.float32),
-        "terminal_centeredness": np.asarray([r["terminal_centeredness"] for r in raw], dtype=np.float32),
+        "terminal_centeredness": np.asarray(
+            [r["terminal_centeredness"] for r in raw], dtype=np.float32
+        ),
         "y_span": np.asarray([r["y_span"] for r in raw], dtype=np.float32),
         "path_geodesic_len": np.asarray([r["path_geodesic_len"] for r in raw], dtype=np.float32),
         "curvature_penalty": np.asarray([r["curvature_penalty"] for r in raw], dtype=np.float32),
-        "early_lateral_drift": np.asarray([r["early_lateral_drift"] for r in raw], dtype=np.float32),
+        "early_lateral_drift": np.asarray(
+            [r["early_lateral_drift"] for r in raw], dtype=np.float32
+        ),
         "downwardness": np.asarray([r["downwardness"] for r in raw], dtype=np.float32),
-        "trajectory_memory_score": np.asarray([r["trajectory_memory_score"] for r in raw], dtype=np.float32),
-        "thin_lateral_support_score": np.asarray([r["thin_lateral_support_score"] for r in raw], dtype=np.float32),
+        "trajectory_memory_score": np.asarray(
+            [r["trajectory_memory_score"] for r in raw], dtype=np.float32
+        ),
+        "thin_lateral_support_score": np.asarray(
+            [r["thin_lateral_support_score"] for r in raw], dtype=np.float32
+        ),
     }
 
     norm = {
@@ -602,8 +605,7 @@ def _score_candidate_paths(
         trunk_dominance = float(r["trunk_dominance_score"])
         thickness = float(norm["radius"][i])
         gravity_alignment = float(
-            0.65 * float(r["initial_downwardness"])
-            + 0.35 * float(norm["downwardness"][i])
+            0.65 * float(r["initial_downwardness"]) + 0.35 * float(norm["downwardness"][i])
         )
         pca_alignment = float(r["trajectory_memory_score"])
         centrality = float(norm["centeredness"][i])
@@ -709,12 +711,16 @@ def _lateral_connection_metrics(
             comp_radii = np.asarray([dt[v] for v in comp], dtype=np.float32)
             comp_mean_radius = float(np.mean(comp_radii)) if len(comp_radii) else 0.0
             comp_p75_radius = float(np.percentile(comp_radii, 75)) if len(comp_radii) else 0.0
-            branch_dir = _unit(np.asarray(stem, dtype=np.float32) - np.asarray(attach, dtype=np.float32))
+            branch_dir = _unit(
+                np.asarray(stem, dtype=np.float32) - np.asarray(attach, dtype=np.float32)
+            )
             lateral_angle = 1.0 - abs(float(np.dot(branch_dir, tangent)))
             downward = max(0.0, float(branch_dir[1]))
             thinness = float(np.clip(attach_radius / (comp_mean_radius + 1e-6), 0.0, 1.35))
             thinness = min(1.0, thinness)
-            length_support = float(np.clip(geodesic_len / max(min_lateral_geodesic_len * 2.0, 1.0), 0.0, 1.0))
+            length_support = float(
+                np.clip(geodesic_len / max(min_lateral_geodesic_len * 2.0, 1.0), 0.0, 1.0)
+            )
             vertical_discount = max(0.35, 1.0 - 0.45 * downward)
             support = length_support * thinness * (0.35 + 0.65 * lateral_angle) * vertical_discount
 
@@ -726,18 +732,20 @@ def _lateral_connection_metrics(
                 supported_count += 1
                 support_total += support
 
-            connections.append({
-                "attach_index": int(attach_idx),
-                "attach_xyz": list(attach),
-                "stem_xyz": list(stem),
-                "component_voxels": int(len(comp)),
-                "geodesic_len": geodesic_len,
-                "terminal_count": int(terminal_count),
-                "branchpoint_count": int(branchpoint_count),
-                "mean_radius": comp_mean_radius,
-                "p75_radius": comp_p75_radius,
-                "support": float(support),
-            })
+            connections.append(
+                {
+                    "attach_index": int(attach_idx),
+                    "attach_xyz": list(attach),
+                    "stem_xyz": list(stem),
+                    "component_voxels": int(len(comp)),
+                    "geodesic_len": geodesic_len,
+                    "terminal_count": int(terminal_count),
+                    "branchpoint_count": int(branchpoint_count),
+                    "mean_radius": comp_mean_radius,
+                    "p75_radius": comp_p75_radius,
+                    "support": float(support),
+                }
+            )
 
     total_len = float(sum(c["geodesic_len"] for c in connections))
     return {
@@ -806,10 +814,7 @@ def _trunk_dominance_metrics(
         prev_node = path[i - 1]
         chosen = path[i + 1]
         outgoing = [nb for nb, _ in neighbors.get(node, []) if nb != prev_node]
-        alternatives = [
-            nb for nb in outgoing
-            if nb != chosen and nb not in path_set
-        ]
+        alternatives = [nb for nb in outgoing if nb != chosen and nb not in path_set]
         if not alternatives:
             continue
 
@@ -854,7 +859,9 @@ def _trunk_dominance_metrics(
         chosen_score = float(chosen_feat["continuation_score"])
         dominance = chosen_score / (best_score + 1e-6)
         dominance_vals.append(float(np.clip(dominance, 0.0, 1.0)))
-        switch_penalties.append(float(np.clip((best_score - chosen_score) / (best_score + 1e-6), 0.0, 2.0)))
+        switch_penalties.append(
+            float(np.clip((best_score - chosen_score) / (best_score + 1e-6), 0.0, 2.0))
+        )
 
         chosen_radius = max(float(chosen_feat["p75_radius"]), 1e-6)
         alt_radius = max(float(f["p75_radius"]) for f in branch_features[1:])
@@ -863,21 +870,23 @@ def _trunk_dominance_metrics(
         )
 
         if len(samples) < 20:
-            samples.append({
-                "node_index": int(i),
-                "node_xyz": list(node),
-                "chosen_score": chosen_score,
-                "best_score": best_score,
-                "chosen_stem_xyz": list(chosen),
-                "best_stem_xyz": list(best_feat["stem_xyz"]),
-                "chosen_p75_radius": float(chosen_feat["p75_radius"]),
-                "best_p75_radius": float(best_feat["p75_radius"]),
-                "progress": progress,
-                "gravity_weight": float(chosen_feat["gravity_weight"]),
-                "memory_weight": float(chosen_feat["memory_weight"]),
-                "chosen_history_alignment": float(chosen_feat["history_alignment"]),
-                "dominance": float(np.clip(dominance, 0.0, 1.0)),
-            })
+            samples.append(
+                {
+                    "node_index": int(i),
+                    "node_xyz": list(node),
+                    "chosen_score": chosen_score,
+                    "best_score": best_score,
+                    "chosen_stem_xyz": list(chosen),
+                    "best_stem_xyz": list(best_feat["stem_xyz"]),
+                    "chosen_p75_radius": float(chosen_feat["p75_radius"]),
+                    "best_p75_radius": float(best_feat["p75_radius"]),
+                    "progress": progress,
+                    "gravity_weight": float(chosen_feat["gravity_weight"]),
+                    "memory_weight": float(chosen_feat["memory_weight"]),
+                    "chosen_history_alignment": float(chosen_feat["history_alignment"]),
+                    "dominance": float(np.clip(dominance, 0.0, 1.0)),
+                }
+            )
 
     if not dominance_vals:
         return {
@@ -949,15 +958,8 @@ def _branch_continuation_feature(
 
     continuation_score = (
         1.75 * radius_ratio
-        + gravity_weight * (
-            1.25 * lookahead_downward
-            + 0.75 * step_downward
-        )
-        + memory_weight * (
-            0.95 * tangent_alignment
-            + 0.85 * history_alignment
-            + 0.20 * linearity
-        )
+        + gravity_weight * (1.25 * lookahead_downward + 0.75 * step_downward)
+        + memory_weight * (0.95 * tangent_alignment + 0.85 * history_alignment + 0.20 * linearity)
         + 0.35 * mass_score
     )
     return {
@@ -1105,7 +1107,7 @@ def _history_pca_tangent(
         return _incoming_tangent(path, idx)
 
     lo = max(0, idx - max(3, int(window)))
-    arr = np.asarray(path[lo: idx + 1], dtype=np.float32)
+    arr = np.asarray(path[lo : idx + 1], dtype=np.float32)
     if len(arr) < 3:
         return _incoming_tangent(path, idx)
 
@@ -1254,7 +1256,7 @@ def _terminal_centeredness_score(
     if not path:
         return 0.0
     n_tail = max(8, int(round(len(path) * tail_fraction)))
-    return _centeredness_score(path[-min(len(path), n_tail):], centerline)
+    return _centeredness_score(path[-min(len(path), n_tail) :], centerline)
 
 
 def _curvature_penalty(path: Sequence[Voxel]) -> float:
@@ -1428,7 +1430,7 @@ def _nearest_local_mask_component(
     if np.any(hi <= lo):
         return np.empty((0, 3), dtype=np.float64)
 
-    local = mask[lo[0]:hi[0], lo[1]:hi[1], lo[2]:hi[2]]
+    local = mask[lo[0] : hi[0], lo[1] : hi[1], lo[2] : hi[2]]
     coords_local = np.argwhere(local)
     if len(coords_local) == 0:
         return np.empty((0, 3), dtype=np.float64)

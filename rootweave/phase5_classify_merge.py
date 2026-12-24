@@ -49,10 +49,10 @@ import numpy as np
 from .config import PipelineConfig
 from .phase4_inward_tracking import BranchPath
 
-
 # ---------------------------------------------------------------------------
 # Output data model
 # ---------------------------------------------------------------------------
+
 
 @dataclass
 class ClassifiedBranch:
@@ -106,6 +106,7 @@ class ClassifiedBranch:
 # Public API
 # ---------------------------------------------------------------------------
 
+
 def classify_and_merge(
     branches: List[BranchPath],
     config: PipelineConfig,
@@ -133,7 +134,6 @@ def classify_and_merge(
     n_unknown = 0
 
     for b in sorted(branches, key=lambda x: x.label):
-
         # --- "unknown" stop: incomplete path, record as-is ---
         if b.parent == "unknown":
             classified[b.label] = ClassifiedBranch(
@@ -147,9 +147,7 @@ def classify_and_merge(
 
         # --- "taproot" stop: secondary directly on the taproot ---
         if b.parent == "taproot":
-            attach_pt = (
-                np.asarray(b.path[-1]) if len(b.path) > 0 else None
-            )
+            attach_pt = np.asarray(b.path[-1]) if len(b.path) > 0 else None
             classified[b.label] = ClassifiedBranch(
                 label=b.label,
                 order=2,
@@ -165,7 +163,8 @@ def classify_and_merge(
         if b.parent_label is None:
             # Shouldn't happen, but guard.
             classified[b.label] = ClassifiedBranch(
-                label=b.label, order=0,
+                label=b.label,
+                order=0,
                 path=[np.asarray(p) for p in b.path],
                 classification="unknown",
             )
@@ -178,7 +177,8 @@ def classify_and_merge(
         if parent_entry is None or len(parent_entry.path) == 0:
             # Parent missing or empty: treat as unknown.
             classified[b.label] = ClassifiedBranch(
-                label=b.label, order=0,
+                label=b.label,
+                order=0,
                 path=[np.asarray(p) for p in b.path],
                 classification="unknown",
             )
@@ -209,7 +209,9 @@ def classify_and_merge(
         # --- SPLIT-EXTENSION: attach near the parent's TIP ---
         if attach_ratio < config.split_tip_zone_ratio:
             merged_path = _merge_tip_extension(
-                b.path, parent_entry.path, attach_idx,
+                b.path,
+                parent_entry.path,
+                attach_idx,
             )
             # The merged branch takes over the parent's role (same order,
             # same grandparent, same attachment on grandparent).
@@ -221,9 +223,7 @@ def classify_and_merge(
                 attachment_point=parent_entry.attachment_point,
                 attachment_index_on_parent=parent_entry.attachment_index_on_parent,
                 classification="split-extension",
-                absorbed_labels=(
-                    [parent_entry.label] + list(parent_entry.absorbed_labels)
-                ),
+                absorbed_labels=([parent_entry.label] + list(parent_entry.absorbed_labels)),
             )
             # Swap: remove parent entry, insert merged entry under child's label
             del classified[parent_current_label]
@@ -237,18 +237,15 @@ def classify_and_merge(
 
         # --- SIBLING-SECONDARY: attach near the parent's BASE ---
         if attach_ratio > config.split_base_zone_ratio:
-            extended = (
-                [np.asarray(p) for p in b.path]
-                + [np.asarray(p) for p in parent_entry.path[attach_idx + 1:]]
-            )
+            extended = [np.asarray(p) for p in b.path] + [
+                np.asarray(p) for p in parent_entry.path[attach_idx + 1 :]
+            ]
             classified[b.label] = ClassifiedBranch(
                 label=b.label,
-                order=2,                    # sibling of parent → still a secondary
+                order=2,  # sibling of parent → still a secondary
                 path=extended,
-                parent_label=None,          # attached to taproot
-                attachment_point=(
-                    np.asarray(extended[-1]) if extended else None
-                ),
+                parent_label=None,  # attached to taproot
+                attachment_point=(np.asarray(extended[-1]) if extended else None),
                 attachment_index_on_parent=None,
                 classification="sibling-secondary",
             )
@@ -279,6 +276,7 @@ def classify_and_merge(
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
 
 def _resolve(redirect: Dict[int, int], label: int) -> int:
     """Follow the redirect chain (absorbed → survivor) to the terminal label."""

@@ -23,15 +23,16 @@ from .config import PipelineConfig
 
 @dataclass
 class MainVolumeResult:
-    main_root_points: np.ndarray      # (M, 3) points inside the taproot volume
-    main_root_mask: np.ndarray        # (N,) bool mask into the full cloud
-    radii: np.ndarray                 # smoothed R(t) along the taproot path
-    tangents: np.ndarray              # unit tangents along the taproot path
+    main_root_points: np.ndarray  # (M, 3) points inside the taproot volume
+    main_root_mask: np.ndarray  # (N,) bool mask into the full cloud
+    radii: np.ndarray  # smoothed R(t) along the taproot path
+    tangents: np.ndarray  # unit tangents along the taproot path
 
 
 # ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
+
 
 def extract_main_volume(
     points: np.ndarray,
@@ -50,8 +51,13 @@ def extract_main_volume(
     raw_radii = []
     for ref_point, tangent in zip(path_points, tangents):
         r = _measure_primary_radius(
-            ref_point, tangent, points, tree,
-            search_radius, plane_tolerance, config.min_cluster_size,
+            ref_point,
+            tangent,
+            points,
+            tree,
+            search_radius,
+            plane_tolerance,
+            config.min_cluster_size,
         )
         if r is not None:
             raw_radii.append(r)
@@ -78,10 +84,7 @@ def extract_main_volume(
             main_mask[idx] = True
     main_root_points = points[main_mask]
 
-    print(
-        f"Radius profile: min={radii.min():.4f}, max={radii.max():.4f}, "
-        f"mean={radii.mean():.4f}"
-    )
+    print(f"Radius profile: min={radii.min():.4f}, max={radii.max():.4f}, mean={radii.mean():.4f}")
     print(f"Main root volume: {int(main_mask.sum())} / {n_pts} points")
 
     return MainVolumeResult(
@@ -95,6 +98,7 @@ def extract_main_volume(
 # ---------------------------------------------------------------------------
 # Radius measurement
 # ---------------------------------------------------------------------------
+
 
 def _measure_primary_radius(
     ref_point: np.ndarray,
@@ -124,9 +128,7 @@ def _measure_primary_radius(
     if len(plane_pts) < min_cluster_size:
         return None
 
-    clusterer = hdbscan.HDBSCAN(
-        min_cluster_size=min_cluster_size, gen_min_span_tree=True
-    )
+    clusterer = hdbscan.HDBSCAN(min_cluster_size=min_cluster_size, gen_min_span_tree=True)
     labels = clusterer.fit_predict(plane_pts)
 
     dists = np.linalg.norm(plane_pts - ref_point, axis=1)
@@ -141,6 +143,7 @@ def _measure_primary_radius(
 # ---------------------------------------------------------------------------
 # Radius-profile smoothing helpers
 # ---------------------------------------------------------------------------
+
 
 def _compute_tangent_vectors(path_points: np.ndarray, sigma: float = 5.0) -> np.ndarray:
     """Smoothed unit tangent at each path point."""

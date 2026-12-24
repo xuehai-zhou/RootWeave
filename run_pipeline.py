@@ -65,7 +65,8 @@ def main():
     )
     parser.add_argument("input", help="Sample name or path to .ply/.nii.gz file")
     parser.add_argument(
-        "-o", "--output",
+        "-o",
+        "--output",
         help="Output pickle path (default: ./skl_res/<name>.pkl)",
     )
     parser.add_argument(
@@ -82,23 +83,27 @@ def main():
 
     # Endpoint-selection mode
     parser.add_argument(
-        "--manual-endpoints", action="store_true",
+        "--manual-endpoints",
+        action="store_true",
         help="Disable auto-detect and use the interactive picker.",
     )
 
     # Auto-detect overrides
     parser.add_argument(
-        "--auto-endpoint-spur-prune-len", type=int,
+        "--auto-endpoint-spur-prune-len",
+        type=int,
         default=_d.auto_endpoint_spur_prune_len,
         help="Skeleton spur-pruning iterations for the anchor algorithm",
     )
     parser.add_argument(
-        "--auto-endpoint-min-shared-prefix", type=float,
+        "--auto-endpoint-min-shared-prefix",
+        type=float,
         default=_d.auto_endpoint_min_shared_prefix,
         help="Min geodesic length for path-prefix support in scoring",
     )
     parser.add_argument(
-        "--auto-endpoint-voxel-size", type=float,
+        "--auto-endpoint-voxel-size",
+        type=float,
         default=_d.auto_endpoint_voxel_size,
         help=(
             "Voxel size used to rasterize .ply/.xyz inputs for the anchor "
@@ -117,11 +122,15 @@ def main():
     # Shell overrides
     parser.add_argument("--shell-start-margin", type=float, default=_d.shell_start_margin)
     parser.add_argument(
-        "--shell-stop-effective-k", type=float, default=_d.shell_stop_effective_k,
+        "--shell-stop-effective-k",
+        type=float,
+        default=_d.shell_stop_effective_k,
         help="r_stop = avg_distance * this (effective-distance units)",
     )
     parser.add_argument(
-        "--taproot-clearance-k", type=float, default=_d.taproot_clearance_k,
+        "--taproot-clearance-k",
+        type=float,
+        default=_d.taproot_clearance_k,
         help="perp_effective = perp_tap - this * R(t); safety cushion around the taproot",
     )
     parser.add_argument("--shell-step-k", type=float, default=_d.shell_step_k)
@@ -133,19 +142,27 @@ def main():
 
     # Graph classification overrides
     parser.add_argument(
-        "--graph-connection-depth", type=int, default=_d.graph_connection_depth,
+        "--graph-connection-depth",
+        type=int,
+        default=_d.graph_connection_depth,
         help="BFS hops for the connection-to-claim check",
     )
     parser.add_argument(
-        "--graph-outward-depth", type=int, default=_d.graph_outward_depth,
+        "--graph-outward-depth",
+        type=int,
+        default=_d.graph_outward_depth,
         help="BFS hops for the outward-extension check",
     )
     parser.add_argument(
-        "--graph-terminus-depth", type=int, default=_d.graph_terminus_depth,
+        "--graph-terminus-depth",
+        type=int,
+        default=_d.graph_terminus_depth,
         help="BFS hops for the terminus check",
     )
     parser.add_argument(
-        "--graph-terminus-max-reached", type=int, default=_d.graph_terminus_max_reached,
+        "--graph-terminus-max-reached",
+        type=int,
+        default=_d.graph_terminus_max_reached,
         help="Cluster is a terminus if unclaimed BFS reaches <= this many new nodes",
     )
 

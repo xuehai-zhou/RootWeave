@@ -73,16 +73,16 @@ warnings.filterwarnings(
 @dataclass
 class ShellSeed:
     label: int
-    seed_point: np.ndarray         # (3,) tip position (cluster centroid)
+    seed_point: np.ndarray  # (3,) tip position (cluster centroid)
     initial_direction: np.ndarray  # (3,) unit vector, points inward
-    shell_radius: float            # the shell radius at which this seed was found
-    cluster_points: np.ndarray     # (K, 3) the cluster that produced it
+    shell_radius: float  # the shell radius at which this seed was found
+    cluster_points: np.ndarray  # (K, 3) the cluster that produced it
 
 
 @dataclass
 class ShellSweepResult:
     seeds: List[ShellSeed]
-    axis_xy: np.ndarray            # (2,) vertical axis position in XY
+    axis_xy: np.ndarray  # (2,) vertical axis position in XY
     r_start: float
     r_stop: float
     dr: float
@@ -93,6 +93,7 @@ class ShellSweepResult:
 # ===========================================================================
 # Public API
 # ===========================================================================
+
 
 def detect_tip_seeds(
     points: np.ndarray,
@@ -122,19 +123,19 @@ def detect_tip_seeds(
     # ------------------------------------------------------------------
     tangents = _compute_path_tangents(path_points, sigma=config.tangent_sigma)
     path_tree = KDTree(path_points)
-    _, nearest_ring = path_tree.query(points, k=1)          # (N,)
+    _, nearest_ring = path_tree.query(points, k=1)  # (N,)
     nearest_ring = nearest_ring.astype(np.int64)
 
-    offsets = points - path_points[nearest_ring]            # (N, 3)
-    tan_at_pt = tangents[nearest_ring]                      # (N, 3)
-    along = np.einsum('ij,ij->i', offsets, tan_at_pt)       # (N,)
-    perp_vec = offsets - along[:, None] * tan_at_pt         # (N, 3)
-    perp_tap = np.linalg.norm(perp_vec, axis=1)             # (N,)
+    offsets = points - path_points[nearest_ring]  # (N, 3)
+    tan_at_pt = tangents[nearest_ring]  # (N, 3)
+    along = np.einsum("ij,ij->i", offsets, tan_at_pt)  # (N,)
+    perp_vec = offsets - along[:, None] * tan_at_pt  # (N, 3)
+    perp_tap = np.linalg.norm(perp_vec, axis=1)  # (N,)
 
     # Effective distance: subtract a clearance cushion = clearance_k * R(t)
     # around the extracted taproot surface.  Tips inside this cushion are
     # excluded from the search.
-    local_radius = radii[nearest_ring]                      # (N,)
+    local_radius = radii[nearest_ring]  # (N,)
     perp_effective = perp_tap - config.taproot_clearance_k * local_radius
 
     # Kept for backwards-compat with ShellSweepResult consumers; also used
@@ -158,8 +159,12 @@ def detect_tip_seeds(
     if not np.any(searchable):
         print("Shell sweep: no searchable points outside the taproot clearance.")
         return ShellSweepResult(
-            seeds=[], axis_xy=axis_xy,
-            r_start=0.0, r_stop=0.0, dr=0.0, thickness=0.0,
+            seeds=[],
+            axis_xy=axis_xy,
+            r_start=0.0,
+            r_stop=0.0,
+            dr=0.0,
+            thickness=0.0,
         )
 
     max_outer = float(perp_effective[searchable].max())
@@ -229,13 +234,10 @@ def detect_tip_seeds(
 
     current_r = r_start
     step = 0
-    for step in range(n_shells):
+    for _step in range(n_shells):
         lower = current_r - thickness / 2.0
         upper = current_r + thickness / 2.0
-        shell_mask = (
-            (perp_effective >= lower) & (perp_effective <= upper)
-            & z_mask & ~claimed_full
-        )
+        shell_mask = (perp_effective >= lower) & (perp_effective <= upper) & z_mask & ~claimed_full
         shell_idx = np.where(shell_mask)[0]  # full-cloud indices
 
         n_in = int(len(shell_idx))
@@ -252,10 +254,11 @@ def detect_tip_seeds(
                     category=FutureWarning,
                 )
                 labels = DBSCAN(
-                    eps=cluster_eps, min_samples=config.shell_min_cluster,
+                    eps=cluster_eps,
+                    min_samples=config.shell_min_cluster,
                 ).fit_predict(shell_pts)
 
-            unique_labels = [int(l) for l in set(labels) if l != -1]
+            unique_labels = [int(label) for label in set(labels) if label != -1]
             n_clusters = len(unique_labels)
 
             # Collect cluster info using the CURRENT claim snapshot, so all
@@ -278,23 +281,35 @@ def detect_tip_seeds(
 
             for c_full, c_lat, c_pts, cluster_max_perp in cluster_infos:
                 connected = _graph_connected_to_claimed(
-                    c_lat, adj, claimed_lat, config.graph_connection_depth,
+                    c_lat,
+                    adj,
+                    claimed_lat,
+                    config.graph_connection_depth,
                 )
 
                 if connected:
                     # Already part of a seeded root.  Seed only if it's a
                     # graph terminus (e.g., actual tip of a curving root).
                     is_terminus = _is_graph_terminus(
-                        c_lat, adj, claimed_lat,
+                        c_lat,
+                        adj,
+                        claimed_lat,
                         config.graph_terminus_depth,
                         config.graph_terminus_max_reached,
                     )
                     if is_terminus:
                         emitted = _try_emit_seed(
-                            c_pts, current_r,
-                            points, tree_full,
-                            path_points, path_tree, seed_init_r,
-                            seed_tree, seed_dedupe_r, seeds, seed_points_list,
+                            c_pts,
+                            current_r,
+                            points,
+                            tree_full,
+                            path_points,
+                            path_tree,
+                            seed_init_r,
+                            seed_tree,
+                            seed_dedupe_r,
+                            seeds,
+                            seed_points_list,
                             config,
                         )
                         if emitted:
@@ -312,16 +327,26 @@ def detect_tip_seeds(
                     # Unseen root.  Seed iff this cluster is the outermost
                     # extent (no unclaimed graph node reaches further out).
                     has_outward = _has_unclaimed_graph_outward(
-                        c_lat, adj, claimed_lat, lat_perp_eff,
+                        c_lat,
+                        adj,
+                        claimed_lat,
+                        lat_perp_eff,
                         cluster_max_perp + tip_margin,
                         config.graph_outward_depth,
                     )
                     if not has_outward:
                         emitted = _try_emit_seed(
-                            c_pts, current_r,
-                            points, tree_full,
-                            path_points, path_tree, seed_init_r,
-                            seed_tree, seed_dedupe_r, seeds, seed_points_list,
+                            c_pts,
+                            current_r,
+                            points,
+                            tree_full,
+                            path_points,
+                            path_tree,
+                            seed_init_r,
+                            seed_tree,
+                            seed_dedupe_r,
+                            seeds,
+                            seed_points_list,
                             config,
                         )
                         if emitted:
@@ -343,13 +368,15 @@ def detect_tip_seeds(
                 claimed_lat[idx_arr] = True
 
         n_continuations_total += n_continuations
-        shell_history.append({
-            "r": current_r,
-            "shell_points": n_in,
-            "clusters": n_clusters,
-            "new_seeds": n_new_seeds,
-            "continuations": n_continuations,
-        })
+        shell_history.append(
+            {
+                "r": current_r,
+                "shell_points": n_in,
+                "clusters": n_clusters,
+                "new_seeds": n_new_seeds,
+                "continuations": n_continuations,
+            }
+        )
 
         current_r -= dr
         if current_r <= r_stop:
@@ -374,6 +401,7 @@ def detect_tip_seeds(
 # KNN adjacency
 # ===========================================================================
 
+
 def _build_adjacency(pts: np.ndarray, k: int) -> List[np.ndarray]:
     """KNN adjacency list: adj[i] = np.ndarray of k neighbor indices (excluding self).
 
@@ -391,6 +419,7 @@ def _build_adjacency(pts: np.ndarray, k: int) -> List[np.ndarray]:
 # ===========================================================================
 # Graph BFS classification helpers
 # ===========================================================================
+
 
 def _graph_connected_to_claimed(
     start_nodes: Sequence[int],
@@ -498,6 +527,7 @@ def _is_graph_terminus(
 # Seed emission (shared between the connected-terminus and unseen-root paths)
 # ===========================================================================
 
+
 def _try_emit_seed(
     cluster_pts: np.ndarray,
     current_r: float,
@@ -525,7 +555,11 @@ def _try_emit_seed(
             return False
 
     init_dir = _estimate_inward_direction(
-        centroid, points, tree_full, path_points, path_tree,
+        centroid,
+        points,
+        tree_full,
+        path_points,
+        path_tree,
         neighborhood_r=seed_init_r,
         w_pca=config.init_dir_pca_weight,
         w_taproot=config.init_dir_taproot_weight,
@@ -534,13 +568,15 @@ def _try_emit_seed(
     if init_dir is None:
         return False
 
-    seeds.append(ShellSeed(
-        label=len(seeds),
-        seed_point=centroid,
-        initial_direction=init_dir,
-        shell_radius=current_r,
-        cluster_points=cluster_pts,
-    ))
+    seeds.append(
+        ShellSeed(
+            label=len(seeds),
+            seed_point=centroid,
+            initial_direction=init_dir,
+            shell_radius=current_r,
+            cluster_points=cluster_pts,
+        )
+    )
     seed_points_list.append(centroid)
     return True
 
@@ -548,6 +584,7 @@ def _try_emit_seed(
 # ===========================================================================
 # Initial inward direction for a seed
 # ===========================================================================
+
 
 def _estimate_inward_direction(
     centroid: np.ndarray,
@@ -632,11 +669,7 @@ def _estimate_inward_direction(
         best_axis = -best_axis
 
     # --- Blend all three cues ---
-    mixed = (
-        w_pca * best_axis
-        + w_taproot * toward_tap
-        + w_antigravity * antigrav
-    )
+    mixed = w_pca * best_axis + w_taproot * toward_tap + w_antigravity * antigrav
     n = float(np.linalg.norm(mixed))
     if n < 1e-10:
         return preference
@@ -648,6 +681,7 @@ def _estimate_inward_direction(
 # self-contained use)
 # ===========================================================================
 
+
 def _compute_path_tangents(path_points: np.ndarray, sigma: float = 5.0) -> np.ndarray:
     """Smoothed unit tangent at each taproot path point.
 
@@ -658,6 +692,7 @@ def _compute_path_tangents(path_points: np.ndarray, sigma: float = 5.0) -> np.nd
     cross-module dependency.
     """
     from scipy.ndimage import gaussian_filter1d
+
     tangents = np.gradient(path_points, axis=0)
     for ax in range(3):
         tangents[:, ax] = gaussian_filter1d(tangents[:, ax], sigma=sigma)

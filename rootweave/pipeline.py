@@ -27,13 +27,15 @@ import numpy as np
 from scipy.spatial import KDTree
 
 from . import io, viz
-from .auto_endpoints import detect_taproot_endpoints, AutoEndpointResult
+from .auto_endpoints import AutoEndpointResult, detect_taproot_endpoints
 from .config import PipelineConfig
-from .phase1_main_path import extract_main_path, MainPathResult
+from .phase1_main_path import MainPathResult, extract_main_path
 from .phase2_main_volume import extract_main_volume
 from .phase3_tip_seeds import detect_tip_seeds
-from .phase4_inward_tracking import grow_inward_from_seeds, BranchPath
-from .phase5_classify_merge import classify_and_merge, ClassifiedBranch
+from .phase4_inward_tracking import BranchPath as BranchPath
+from .phase4_inward_tracking import grow_inward_from_seeds
+from .phase5_classify_merge import ClassifiedBranch as ClassifiedBranch
+from .phase5_classify_merge import classify_and_merge
 
 
 def run(
@@ -82,7 +84,10 @@ def run(
     # --- Phase 2: Main root volume + R(t) profile ---
     t2 = time.time()
     volume = extract_main_volume(
-        points, main_path.path_points, main_path.avg_distance, config,
+        points,
+        main_path.path_points,
+        main_path.avg_distance,
+        config,
     )
     timings["phase2_main_volume"] = time.time() - t2
     if visualize:
@@ -117,9 +122,7 @@ def run(
 
     # Post-growth filter: discard too-short paths
     before = len(branch_paths)
-    branch_paths = [
-        bp for bp in branch_paths if len(bp.path) >= config.min_branch_path_length
-    ]
+    branch_paths = [bp for bp in branch_paths if len(bp.path) >= config.min_branch_path_length]
     if before > len(branch_paths):
         print(
             f"Length filter: {before} -> {len(branch_paths)} "
@@ -178,8 +181,12 @@ def run(
     }
     if output_path:
         io.save_results(
-            output_path, points, volume.main_root_points, branch_paths,
-            norm_params, config,
+            output_path,
+            points,
+            volume.main_root_points,
+            branch_paths,
+            norm_params,
+            config,
             taproot_path=main_path.path_points,
             classified_branches=classified_branches,
             auto_endpoints=auto_info,
@@ -226,6 +233,7 @@ def run_phase1_only(
 # ---------------------------------------------------------------------------
 # Endpoint selection
 # ---------------------------------------------------------------------------
+
 
 def _select_endpoints(
     pcd,
@@ -372,16 +380,13 @@ def _auto_select_endpoints(
         "crown_voxel_xyz": result.crown_xyz.tolist(),
         "tip_voxel_xyz": result.tip_xyz.tolist(),
         "crown_skel_voxel_xyz": (
-            result.crown_skel_xyz.tolist()
-            if result.crown_skel_xyz is not None else None
+            result.crown_skel_xyz.tolist() if result.crown_skel_xyz is not None else None
         ),
         "tip_skel_voxel_xyz": (
-            result.tip_skel_xyz.tolist()
-            if result.tip_skel_xyz is not None else None
+            result.tip_skel_xyz.tolist() if result.tip_skel_xyz is not None else None
         ),
         "crown_surface_voxel_xyz": (
-            result.crown_surface_xyz.tolist()
-            if result.crown_surface_xyz is not None else None
+            result.crown_surface_xyz.tolist() if result.crown_surface_xyz is not None else None
         ),
         "crown_norm_xyz": crown_norm.tolist(),
         "tip_norm_xyz": tip_norm.tolist(),
@@ -439,6 +444,7 @@ def _auto_select_endpoints(
 # Post-processing helpers
 # ---------------------------------------------------------------------------
 
+
 def _deduplicate_paths(branch_paths, avg_distance, config):
     """Remove duplicate paths (near-identical overlapping tracks).
 
@@ -453,9 +459,7 @@ def _deduplicate_paths(branch_paths, avg_distance, config):
     overlap_threshold = config.overlap_threshold
     n = len(branch_paths)
 
-    indexed = sorted(
-        enumerate(branch_paths), key=lambda x: len(x[1].path), reverse=True
-    )
+    indexed = sorted(enumerate(branch_paths), key=lambda x: len(x[1].path), reverse=True)
     keep = [True] * n
 
     for i in range(len(indexed)):
@@ -523,6 +527,4 @@ def _visualize_seeds(points, path_points, main_root_points, sweep):
         arrow_ls.colors = o3d.utility.Vector3dVector([[0.1, 0.4, 1.0]])
         geoms.append(arrow_ls)
 
-    o3d.visualization.draw_geometries(
-        geoms, window_name=f"Tip seeds: {len(sweep.seeds)}"
-    )
+    o3d.visualization.draw_geometries(geoms, window_name=f"Tip seeds: {len(sweep.seeds)}")

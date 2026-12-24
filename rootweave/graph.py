@@ -1,9 +1,10 @@
 """KNN graph construction, density-based weight adjustment, and path finding."""
 
-import numpy as np
-import networkx as nx
-from scipy.spatial import KDTree
 from typing import List, Tuple
+
+import networkx as nx
+import numpy as np
+from scipy.spatial import KDTree
 
 
 def compute_avg_distance(points: np.ndarray) -> float:
@@ -38,9 +39,7 @@ def adjust_weights_by_density(
     high-density (interior) regions. reverse=True does the opposite.
     """
     tree = KDTree(points)
-    densities = np.array(
-        [len(tree.query_ball_point(p, r=radius)) for p in points]
-    )
+    densities = np.array([len(tree.query_ball_point(p, r=radius)) for p in points])
     max_density = densities.max()
     # Normalized inverse density: 0 = densest, 1 = sparsest
     inv_density = 1.0 - densities / max_density
@@ -62,9 +61,7 @@ def find_nearest_node(points: np.ndarray, query: np.ndarray) -> int:
     return int(idx)
 
 
-def find_shortest_path(
-    graph: nx.Graph, source: int, target: int
-) -> List[int]:
+def find_shortest_path(graph: nx.Graph, source: int, target: int) -> List[int]:
     """Shortest weighted path between two nodes."""
     return nx.shortest_path(graph, source=source, target=target, weight="weight")
 

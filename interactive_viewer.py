@@ -31,7 +31,6 @@ Usage:
 """
 
 import argparse
-import colorsys
 import pickle
 from pathlib import Path
 from typing import Optional
@@ -43,12 +42,16 @@ from scipy.spatial import KDTree
 
 # Reuse the trait math from the shipped compute_traits.py
 from compute_traits import (
-    _collect_branches, _get, _get_path_array,
+    HEIGHT_AXIS,
+    _collect_branches,
+    _get,
+    _get_path_array,
     _parent_local_direction,
-    path_length, path_pca_direction, angle_between,
-    estimate_tube_geometry, HEIGHT_AXIS,
+    angle_between,
+    estimate_tube_geometry,
+    path_length,
+    path_pca_direction,
 )
-
 
 # ---------------------------------------------------------------------------
 # Colour helpers
@@ -76,6 +79,7 @@ def _order_color(order: int, idx_in_order: int):
 # ---------------------------------------------------------------------------
 # Tube mesh (smooth tubular triangle mesh around a path)
 # ---------------------------------------------------------------------------
+
 
 def build_tube_mesh(path_arr, radii, n_sides=16, color=(0.2, 0.7, 1.0)):
     from scipy.interpolate import CubicSpline
@@ -175,6 +179,7 @@ def build_tube_mesh(path_arr, radii, n_sides=16, color=(0.2, 0.7, 1.0)):
 # Interactive Viewer
 # ---------------------------------------------------------------------------
 
+
 class InteractiveViewer:
     """Paths list order = [taproot, laterals sorted by (order, label)].
 
@@ -185,8 +190,7 @@ class InteractiveViewer:
     def __init__(self, data):
         self.all_points = data["all_points"]
         self.taproot_path = (
-            np.array(data["taproot_path"]) if data.get("taproot_path") is not None
-            else None
+            np.array(data["taproot_path"]) if data.get("taproot_path") is not None else None
         )
         branches, source = _collect_branches(data)
         self.source = source  # "classified" or "legacy"
@@ -194,20 +198,22 @@ class InteractiveViewer:
         self.tree = KDTree(self.all_points)
 
         # --- Build the per-path entries ---
-        self.paths = []       # list of dicts
-        self.path_traits = [] # parallel list
+        self.paths = []  # list of dicts
+        self.path_traits = []  # parallel list
 
         # Taproot first
         if self.taproot_path is not None and len(self.taproot_path) >= 2:
-            self.paths.append({
-                "name": "Taproot",
-                "path_arr": self.taproot_path,
-                "color": COLOR_TAPROOT,
-                "order": 1,
-                "parent_label": None,
-                "classification": "taproot",
-                "attachment_point": None,
-            })
+            self.paths.append(
+                {
+                    "name": "Taproot",
+                    "path_arr": self.taproot_path,
+                    "color": COLOR_TAPROOT,
+                    "order": 1,
+                    "parent_label": None,
+                    "classification": "taproot",
+                    "attachment_point": None,
+                }
+            )
             tap_pca = path_pca_direction(self.taproot_path)
         else:
             tap_pca = HEIGHT_AXIS
@@ -241,16 +247,18 @@ class InteractiveViewer:
                 2: "Secondary",
                 3: "Tertiary",
             }.get(order, f"Order-{order}")
-            self.paths.append({
-                "name": f"{name_kind} #{label}",
-                "path_arr": path_arr,
-                "color": color,
-                "order": order,
-                "parent_label": parent_label,
-                "classification": classification,
-                "attachment_point": attach_pt,
-                "_branch": b,
-            })
+            self.paths.append(
+                {
+                    "name": f"{name_kind} #{label}",
+                    "path_arr": path_arr,
+                    "color": color,
+                    "order": order,
+                    "parent_label": parent_label,
+                    "classification": classification,
+                    "attachment_point": attach_pt,
+                    "_branch": b,
+                }
+            )
 
         # --- Trait computation (once, cached) ---
         for entry in self.paths:
@@ -259,9 +267,7 @@ class InteractiveViewer:
             pca_dir = path_pca_direction(path_arr)
             abs_angle = angle_between(pca_dir, HEIGHT_AXIS)
             angle_tap = angle_between(pca_dir, tap_pca)
-            vol, sa, radii = estimate_tube_geometry(
-                path_arr, self.all_points, self.tree
-            )
+            vol, sa, radii = estimate_tube_geometry(path_arr, self.all_points, self.tree)
 
             # Parent angle: only meaningful for entries with a non-None
             # parent_label that points to another entry in the list.
@@ -283,21 +289,23 @@ class InteractiveViewer:
                     par_dir = _parent_local_direction(parent_arr, attach_idx)
                     angle_par = angle_between(pca_dir, par_dir)
 
-            self.path_traits.append({
-                "name": entry["name"],
-                "order": entry["order"],
-                "classification": entry["classification"],
-                "parent_label": parent_label,
-                "length_mm": length,
-                "angle_to_taproot_deg": angle_tap,
-                "angle_to_parent_deg": angle_par,
-                "absolute_angle_deg": abs_angle,
-                "volume_mm3": vol,
-                "surface_area_mm2": sa,
-                "n_nodes": int(len(path_arr)),
-                "mean_radius_mm": float(np.mean(radii)) if radii else 0.0,
-                "radii": radii,
-            })
+            self.path_traits.append(
+                {
+                    "name": entry["name"],
+                    "order": entry["order"],
+                    "classification": entry["classification"],
+                    "parent_label": parent_label,
+                    "length_mm": length,
+                    "angle_to_taproot_deg": angle_tap,
+                    "angle_to_parent_deg": angle_par,
+                    "absolute_angle_deg": abs_angle,
+                    "volume_mm3": vol,
+                    "surface_area_mm2": sa,
+                    "n_nodes": int(len(path_arr)),
+                    "mean_radius_mm": float(np.mean(radii)) if radii else 0.0,
+                    "radii": radii,
+                }
+            )
 
         # Visual scale
         extent = np.max(self.all_points, axis=0) - np.min(self.all_points, axis=0)
@@ -323,14 +331,17 @@ class InteractiveViewer:
         for i, entry in enumerate(self.paths):
             path_arr = entry["path_arr"]
             color = entry["color"]
-            is_selected = (i == self.selected_idx)
+            is_selected = i == self.selected_idx
 
             if is_selected and self.show_tube:
                 radii = self.path_traits[i]["radii"]
                 if radii and len(path_arr) >= 2 and len(radii) == len(path_arr):
                     tube_color = [min(1, c * 0.6 + 0.4) for c in color]
                     mesh = build_tube_mesh(
-                        path_arr, radii, n_sides=16, color=tube_color,
+                        path_arr,
+                        radii,
+                        n_sides=16,
+                        color=tube_color,
                     )
                     if mesh is not None:
                         geoms.append(mesh)
@@ -344,15 +355,14 @@ class InteractiveViewer:
                         [[j, j + 1] for j in range(len(path_arr) - 1)]
                     ),
                 )
-                ls.colors = o3d.utility.Vector3dVector(
-                    [color] * (len(path_arr) - 1)
-                )
+                ls.colors = o3d.utility.Vector3dVector([color] * (len(path_arr) - 1))
                 geoms.append(ls)
 
                 node_r = self.marker if not is_selected else self.marker * 1.6
                 for pt in path_arr:
                     s = o3d.geometry.TriangleMesh.create_sphere(
-                        radius=node_r, resolution=8,
+                        radius=node_r,
+                        resolution=8,
                     )
                     s.translate(pt - s.get_center())
                     s.paint_uniform_color(color)
@@ -361,7 +371,8 @@ class InteractiveViewer:
             # Tertiary attachment marker
             if entry["attachment_point"] is not None and entry["order"] >= 3:
                 s = o3d.geometry.TriangleMesh.create_sphere(
-                    radius=self.marker * 2.0, resolution=10,
+                    radius=self.marker * 2.0,
+                    resolution=10,
                 )
                 s.translate(entry["attachment_point"] - s.get_center())
                 s.paint_uniform_color(COLOR_ATTACH)
@@ -386,7 +397,6 @@ class InteractiveViewer:
             print("\n  (nothing selected)")
             return
         t = self.path_traits[self.selected_idx]
-        e = self.paths[self.selected_idx]
         print("\n" + "=" * 54)
         print(f"  {t['name']}  ({self.selected_idx + 1}/{len(self.paths)})")
         print(f"    order         : {t['order']}")
@@ -394,7 +404,7 @@ class InteractiveViewer:
         if t["parent_label"] is not None:
             print(f"    parent        : #{t['parent_label']}")
         else:
-            print(f"    parent        : taproot")
+            print("    parent        : taproot")
         print("-" * 54)
         print(f"  Length              : {t['length_mm']:.2f} mm")
         print(f"  Angle → taproot     : {t['angle_to_taproot_deg']:.2f}°")
@@ -479,7 +489,8 @@ class InteractiveViewer:
         self.vis = o3d.visualization.VisualizerWithKeyCallback()
         self.vis.create_window(
             window_name="rootweave Interactive Viewer",
-            width=1400, height=1000,
+            width=1400,
+            height=1000,
         )
 
         self.vis.register_key_callback(ord("N"), self._next)
@@ -504,6 +515,7 @@ class InteractiveViewer:
 # ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
+
 
 def main():
     parser = argparse.ArgumentParser(description="Interactive Root Trait Viewer")
